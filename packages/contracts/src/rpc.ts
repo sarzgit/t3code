@@ -489,6 +489,20 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import {
+  MusicArtwork,
+  MusicArtworkInput,
+  MusicControlInput,
+  MusicError,
+  MusicListTracksInput,
+  MusicPlayerState,
+  MusicPlaylists,
+  MusicPlaylistTracks,
+  MusicPlayPlaylistInput,
+  MusicPlayTrackInput,
+  MusicStats,
+  MusicStatsInput,
+} from "./music.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -744,6 +758,14 @@ export const WS_METHODS = {
   subscribePreviewEvents: "subscribePreviewEvents",
   subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
   subscribeDeviceState: "subscribeDeviceState",
+  subscribeMusicState: "subscribeMusicState",
+  musicListPlaylists: "music.listPlaylists",
+  musicPlayPlaylist: "music.playPlaylist",
+  musicListTracks: "music.listTracks",
+  musicPlayTrack: "music.playTrack",
+  musicControl: "music.control",
+  musicGetArtwork: "music.getArtwork",
+  musicGetStats: "music.getStats",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2130,6 +2152,52 @@ const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
   stream: true,
 });
 
+const WsSubscribeMusicStateRpc = Rpc.make(WS_METHODS.subscribeMusicState, {
+  payload: Schema.Struct({}),
+  success: MusicPlayerState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsMusicListPlaylistsRpc = Rpc.make(WS_METHODS.musicListPlaylists, {
+  payload: Schema.Struct({}),
+  success: MusicPlaylists,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicPlayPlaylistRpc = Rpc.make(WS_METHODS.musicPlayPlaylist, {
+  payload: MusicPlayPlaylistInput,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicListTracksRpc = Rpc.make(WS_METHODS.musicListTracks, {
+  payload: MusicListTracksInput,
+  success: MusicPlaylistTracks,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicPlayTrackRpc = Rpc.make(WS_METHODS.musicPlayTrack, {
+  payload: MusicPlayTrackInput,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicControlRpc = Rpc.make(WS_METHODS.musicControl, {
+  payload: MusicControlInput,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicGetArtworkRpc = Rpc.make(WS_METHODS.musicGetArtwork, {
+  payload: MusicArtworkInput,
+  success: MusicArtwork,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicGetStatsRpc = Rpc.make(WS_METHODS.musicGetStats, {
+  payload: MusicStatsInput,
+  success: MusicStats,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -2731,6 +2799,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeviceDetailRpc,
   WsDeviceActionRpc,
   WsSubscribeDeviceStateRpc,
+  WsSubscribeMusicStateRpc,
+  WsMusicListPlaylistsRpc,
+  WsMusicPlayPlaylistRpc,
+  WsMusicListTracksRpc,
+  WsMusicPlayTrackRpc,
+  WsMusicControlRpc,
+  WsMusicGetArtworkRpc,
+  WsMusicGetStatsRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
