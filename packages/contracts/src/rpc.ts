@@ -500,6 +500,8 @@ import {
   MusicPlaylistTracks,
   MusicPlayPlaylistInput,
   MusicPlayTrackInput,
+  MusicImportedHistory,
+  MusicImportHistoryInput,
   MusicStats,
   MusicStatsInput,
 } from "./music.ts";
@@ -766,6 +768,8 @@ export const WS_METHODS = {
   musicControl: "music.control",
   musicGetArtwork: "music.getArtwork",
   musicGetStats: "music.getStats",
+  musicImportHistory: "music.importHistory",
+  musicRemoveImportedHistory: "music.removeImportedHistory",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2198,6 +2202,17 @@ const WsMusicGetStatsRpc = Rpc.make(WS_METHODS.musicGetStats, {
   error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
 });
 
+const WsMusicImportHistoryRpc = Rpc.make(WS_METHODS.musicImportHistory, {
+  payload: MusicImportHistoryInput,
+  success: MusicImportedHistory,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicRemoveImportedHistoryRpc = Rpc.make(WS_METHODS.musicRemoveImportedHistory, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -2807,6 +2822,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsMusicControlRpc,
   WsMusicGetArtworkRpc,
   WsMusicGetStatsRpc,
+  WsMusicImportHistoryRpc,
+  WsMusicRemoveImportedHistoryRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

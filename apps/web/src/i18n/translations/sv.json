@@ -13123,5 +13123,18 @@
   "26ffa28a4d8e5a72": "apple music playlists songs now playing sidebar",
   "a8ae0f8e1affc8eb": "music volume duck pause approval question agent",
   "599f20904e301891": "music restore removed playlists",
-  "5eef54f7970d019e": "music stats top artists songs time listened"
+  "5eef54f7970d019e": "music stats top artists songs time listened",
+  "6ba53f1bb36c1b00": "Year",
+  "ef5278f9768195da": "All time",
+  "26e25148a25ac1ec": "Remove imported Apple Music history from Listening stats?",
+  "e4d11026dec42b3d": "Import Apple Music history",
+  "1028740dc8cf6236": "{plays, plural, =1 {1 play} other {{plays} plays}} imported, {first} to {last}",
+  "7c883a2801267d95": "Remove",
+  "c9c589fbab7c5022": "Path to the Apple Media Services folder on this Mac",
+  "ca03405160fa5291": "Apple Music export folder",
+  "a996779815a220f6": "Choose…",
+  "68a6bcbbcdd57484": "Import again",
+  "31670916c52c882b": "Import",
+  "40716fc6c9f6a229": "Imported {plays, plural, =1 {1 play} other {{plays} plays}} from {first} to {last}. Skipped {skipped, plural, =1 {1 row} other {{skipped} rows}}.",
+  "cfd5bd7e0287e8b8": "Use the Apple Media Services export from privacy.apple.com. Importing again replaces the earlier import, and days T3 Code already recorded keep their own numbers."
 }

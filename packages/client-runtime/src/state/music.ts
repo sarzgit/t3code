@@ -57,6 +57,14 @@ export function createMusicEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
+    importHistory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:music:import-history",
+      tag: WS_METHODS.musicImportHistory,
+    }),
+    removeImportedHistory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:music:remove-imported-history",
+      tag: WS_METHODS.musicRemoveImportedHistory,
+    }),
     playPlaylist: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:music:play-playlist",
       tag: WS_METHODS.musicPlayPlaylist,

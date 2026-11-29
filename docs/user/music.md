@@ -25,9 +25,21 @@ default to ⌘⌥/, ⌘⌥. and ⌘⌥, (Ctrl+Alt elsewhere). Change them under 
   for your approval or answer, and brings it back once you reply. Nothing happens if Music isn't
   playing.
 - **Hidden playlists** brings back playlists you removed from the list.
-- **Listening stats** shows how long you listened today, this week or this month, your top artists
-  and songs, and how much of it was while an agent worked in each project. Listening counts only
-  while T3 Code is running.
+- **Listening stats** shows how long you listened today, over 7 or 30 days, the past year or all
+  time, your top artists and songs, and how much of it was while an agent worked in each project.
+  T3 Code counts listening only while it is running.
+
+## Import your Apple Music history
+
+To see listening from before you used T3 Code, request your data at
+[privacy.apple.com](https://privacy.apple.com), unzip the **Apple Media Services information**
+export, and enter its folder under **Settings → Music → Import Apple Music history** (on desktop,
+**Choose…** opens a folder picker). The folder must be on the Mac running the server.
+
+T3 Code reads only the two Apple Music play history files in the export, and the history stays on
+that Mac. Importing again replaces the earlier import, so nothing is counted twice. A day T3 Code
+already recorded keeps its own numbers instead of adding the imported plays for that day.
+**Remove** deletes the imported history and leaves what T3 Code recorded.
 
 The first time, macOS asks whether T3 Code may control Music. If you declined, allow it under
 **System Settings → Privacy & Security → Automation**.

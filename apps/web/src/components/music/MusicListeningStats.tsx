@@ -1,14 +1,25 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { formatMusicDuration } from "@t3tools/client-runtime/state/music";
-import type { EnvironmentId, MusicStats, MusicStatsInput, ProjectId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  MusicImportedHistory,
+  MusicStats,
+  MusicStatsInput,
+  ProjectId,
+} from "@t3tools/contracts";
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
+
+import { readLocalApi } from "~/localApi";
+import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useProject } from "~/state/entities";
 import { musicEnvironment } from "~/state/music";
 import { useEnvironmentQuery } from "~/state/query";
 
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 
@@ -16,6 +27,8 @@ const STATS_RANGES: ReadonlyArray<{ days: MusicStatsInput["days"]; label: string
   { days: 1, label: msg("Today") },
   { days: 7, label: msg("7 days") },
   { days: 30, label: msg("30 days") },
+  { days: 365, label: msg("Year", { $context: "past 12 months of listening" }) },
+  { days: "all", label: msg("All time") },
 ];
 
 export function ListeningStats({ environmentId }: { environmentId: EnvironmentId }) {
@@ -28,7 +41,7 @@ export function ListeningStats({ environmentId }: { environmentId: EnvironmentId
     <div className="flex flex-col gap-4">
       <ToggleGroup
         aria-label={gt("Stats range")}
-        className="w-full *:flex-1 sm:w-72"
+        className="w-full *:flex-1 sm:w-md"
         variant="segmented"
         value={[String(days)]}
         onValueChange={(next) => {
@@ -60,7 +73,138 @@ export function ListeningStats({ environmentId }: { environmentId: EnvironmentId
       ) : (
         <StatsBody environmentId={environmentId} stats={stats} />
       )}
+      {stats === null ? null : (
+        <ImportHistory
+          environmentId={environmentId}
+          imported={stats.imported ?? null}
+          onChanged={query.refresh}
+        />
+      )}
     </div>
+  );
+}
+
+/** Imports Apple's privacy export; the server reads the folder, so it is a path on that Mac. */
+function ImportHistory({
+  environmentId,
+  imported,
+  onChanged,
+}: {
+  environmentId: EnvironmentId;
+  imported: MusicImportedHistory | null;
+  onChanged: () => void;
+}) {
+  const gt = useGT();
+  const runImport = useAtomCommand(musicEnvironment.importHistory);
+  const runRemove = useAtomCommand(musicEnvironment.removeImportedHistory);
+  const [path, setPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<MusicImportedHistory | null>(null);
+  const canPick = typeof window !== "undefined" && window.desktopBridge !== undefined;
+
+  const importFrom = async (folder: string) => {
+    if (folder.trim() === "" || busy) return;
+    setBusy(true);
+    setResult(null);
+    const outcome = await runImport({ environmentId, input: { path: folder.trim() } });
+    setBusy(false);
+    if (outcome._tag !== "Success") return;
+    setResult(outcome.value);
+    onChanged();
+  };
+
+  const remove = async () => {
+    const api = readLocalApi();
+    const confirmed = api
+      ? await settlePromise(() =>
+          api.dialogs.confirm(gt("Remove imported Apple Music history from Listening stats?"), {
+            variant: "destructive",
+          }),
+        )
+      : null;
+    if (confirmed !== null && (confirmed._tag === "Failure" || !confirmed.value)) return;
+    const outcome = await runRemove({ environmentId, input: {} });
+    if (outcome._tag !== "Success") return;
+    setResult(null);
+    onChanged();
+  };
+
+  return (
+    <section className="flex flex-col gap-2 border-t border-border pt-4">
+      <h3 className="text-xs font-medium text-muted-foreground">
+        {gt("Import Apple Music history")}
+      </h3>
+      {imported ? (
+        <div className="flex items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1">
+            {gt("{plays, plural, =1 {1 play} other {{plays} plays}} imported, {first} to {last}", {
+              plays: imported.plays,
+              first: imported.firstDay,
+              last: imported.lastDay,
+            })}
+          </span>
+          <Button variant="ghost" size="xs" onClick={() => void remove()}>
+            {gt("Remove", { $context: "remove imported history" })}
+          </Button>
+        </div>
+      ) : null}
+      <form
+        className="flex flex-col gap-2 sm:flex-row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void importFrom(path);
+        }}
+      >
+        <Input
+          size="sm"
+          className="min-w-0 flex-1"
+          value={path}
+          placeholder={gt("Path to the Apple Media Services folder on this Mac")}
+          aria-label={gt("Apple Music export folder")}
+          onChange={(event) => setPath(event.currentTarget.value)}
+        />
+        <div className="flex gap-2">
+          {canPick ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={async () => {
+                const picked = await readLocalApi()?.dialogs.pickFolder();
+                if (!picked) return;
+                setPath(picked);
+                void importFrom(picked);
+              }}
+            >
+              {gt("Choose…")}
+            </Button>
+          ) : null}
+          <Button type="submit" variant="outline" size="sm" disabled={busy || path.trim() === ""}>
+            {busy ? <Spinner /> : null}
+            {imported ? gt("Import again") : gt("Import", { $context: "import history" })}
+          </Button>
+        </div>
+      </form>
+      {result ? (
+        <p className="text-xs text-muted-foreground" role="status">
+          {gt(
+            "Imported {plays, plural, =1 {1 play} other {{plays} plays}} from {first} to {last}. Skipped {skipped, plural, =1 {1 row} other {{skipped} rows}}.",
+            {
+              plays: result.plays,
+              first: result.firstDay,
+              last: result.lastDay,
+              skipped: result.skipped,
+            },
+          )}
+        </p>
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        {gt(
+          "Use the Apple Media Services export from privacy.apple.com. Importing again replaces the earlier import, and days T3 Code already recorded keep their own numbers.",
+        )}
+      </p>
+    </section>
   );
 }
 

@@ -109,6 +109,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.musicPlayPlaylist]: AuthOrchestrationOperateScope,
   [WS_METHODS.musicPlayTrack]: AuthOrchestrationOperateScope,
   [WS_METHODS.musicControl]: AuthOrchestrationOperateScope,
+  // Reads a folder on the host and rewrites the stored listening history.
+  [WS_METHODS.musicImportHistory]: AuthSettingsWriteScope,
+  [WS_METHODS.musicRemoveImportedHistory]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

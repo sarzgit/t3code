@@ -254,6 +254,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.musicListTracks]: AuthOrchestrationReadScope,
   [WS_METHODS.musicPlayTrack]: AuthOrchestrationOperateScope,
   [WS_METHODS.musicGetStats]: AuthOrchestrationReadScope,
+  [WS_METHODS.musicImportHistory]: AuthSettingsWriteScope,
+  [WS_METHODS.musicRemoveImportedHistory]: AuthSettingsWriteScope,
   [WS_METHODS.musicPlayPlaylist]: AuthOrchestrationOperateScope,
   [WS_METHODS.musicControl]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeServerConfig]: AuthOrchestrationReadScope,

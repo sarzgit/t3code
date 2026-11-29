@@ -1,4 +1,11 @@
-import { MusicError, type MusicStats, type MusicStatsInput, ProjectId } from "@t3tools/contracts";
+import {
+  MusicError,
+  type MusicImportedHistory,
+  type MusicImportHistoryInput,
+  type MusicStats,
+  type MusicStatsInput,
+  ProjectId,
+} from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -12,6 +19,14 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import { expandHomePath } from "../os-jank.ts";
+import {
+  ACTIVITY_FOLDER,
+  DAILY_TRACKS_FILE,
+  type ImportedPlay,
+  parseAppleMusicHistory,
+  PLAY_ACTIVITY_FILE,
+} from "./AppleMusicHistory.ts";
 
 export interface ListeningCredit {
   /** Server-local `YYYY-MM-DD`. */
@@ -34,9 +49,19 @@ const StatsDay = Schema.Struct({
   tracks: Schema.Record(Schema.String, StatsTrack),
   projects: Schema.Record(Schema.String, Schema.Number),
 });
+const StatsImported = Schema.Struct({
+  plays: Schema.Number,
+  firstDay: Schema.String,
+  lastDay: Schema.String,
+  skipped: Schema.Number,
+  importedAt: Schema.String,
+  days: Schema.Record(Schema.String, StatsDay),
+});
 const StatsFile = Schema.Struct({
   version: Schema.Literal(1),
   days: Schema.Record(Schema.String, StatsDay),
+  /** Replaced whole on every import, so importing again never counts a play twice. */
+  imported: Schema.optionalKey(StatsImported),
 });
 interface ListeningDay {
   seconds: number;
@@ -44,9 +69,13 @@ interface ListeningDay {
   tracks: Record<string, { name: string; artist: string; seconds: number }>;
   projects: Record<string, number>;
 }
+export interface ImportedListening extends MusicImportedHistory {
+  readonly days: Record<string, ListeningDay>;
+}
 export interface ListeningStatsFile {
   readonly version: 1;
   readonly days: Record<string, ListeningDay>;
+  imported?: ImportedListening;
 }
 
 const decodeStatsFile = Schema.decodeUnknownOption(Schema.fromJsonString(StatsFile));
@@ -123,6 +152,46 @@ export function pruneListening(file: ListeningStatsFile, todayMs: number): void 
 const top = <A>(entries: Map<string, A & { seconds: number }>) =>
   [...entries.values()].toSorted((left, right) => right.seconds - left.seconds).slice(0, TOP_COUNT);
 
+/** The watcher's record of a day wins, so a day it saw is never counted twice. */
+function listeningDay(file: ListeningStatsFile, date: string): ListeningDay | undefined {
+  return file.days[date] ?? file.imported?.days[date];
+}
+
+function earliestDay(file: ListeningStatsFile): string | null {
+  const days = [...Object.keys(file.days), ...Object.keys(file.imported?.days ?? {})];
+  return days.length === 0 ? null : days.reduce((left, right) => (right < left ? right : left));
+}
+
+function rangeDayKeys(file: ListeningStatsFile, days: MusicStatsInput["days"], todayMs: number) {
+  if (days !== "all") return dayKeysEnding(todayMs, days);
+  const today = localDayKey(todayMs);
+  const first = earliestDay(file);
+  if (first === null || first >= today) return [today];
+  const keys: Array<string> = [];
+  let cursor = localDateTime(todayMs);
+  for (let key = today; key >= first; key = DateTime.formatIsoDate(cursor)) {
+    keys.push(key);
+    cursor = DateTime.subtract(cursor, { days: 1 });
+  }
+  return keys.toReversed();
+}
+
+/** Months, dated the first, once a range is too long for a bar per day. */
+function bucketByMonth(days: ReadonlyArray<{ date: string; seconds: number }>) {
+  const months = new Map<string, number>();
+  for (const day of days) {
+    const month = `${day.date.slice(0, 7)}-01`;
+    months.set(month, (months.get(month) ?? 0) + day.seconds);
+  }
+  return [...months].map(([date, seconds]) => ({ date, seconds }));
+}
+
+const importedHistory = (file: ListeningStatsFile): MusicImportedHistory | null => {
+  if (file.imported === undefined) return null;
+  const { plays, firstDay, lastDay, skipped, importedAt } = file.imported;
+  return { plays, firstDay, lastDay, skipped, importedAt };
+};
+
 export function summarizeListening(
   file: ListeningStatsFile,
   days: MusicStatsInput["days"],
@@ -131,18 +200,20 @@ export function summarizeListening(
   const artists = new Map<string, { name: string; seconds: number }>();
   const tracks = new Map<string, { name: string; artist: string; seconds: number }>();
   const projects = new Map<string, { projectId: ProjectId; seconds: number }>();
-  const dayTotals = dayKeysEnding(todayMs, days).map((date) => {
-    const day = file.days[date];
+  const dayTotals = rangeDayKeys(file, days, todayMs).map((date) => {
+    const day = listeningDay(file, date);
     if (day === undefined) return { date, seconds: 0 };
     for (const [name, seconds] of Object.entries(day.artists)) {
       const entry = artists.get(name) ?? { name, seconds: 0 };
       entry.seconds += seconds;
       artists.set(name, entry);
     }
-    for (const [id, track] of Object.entries(day.tracks)) {
-      const entry = tracks.get(id) ?? { name: track.name, artist: track.artist, seconds: 0 };
+    // By name and artist: imported plays have no Music persistent id to match live ones.
+    for (const track of Object.values(day.tracks)) {
+      const key = `${track.name}\u0000${track.artist}`;
+      const entry = tracks.get(key) ?? { name: track.name, artist: track.artist, seconds: 0 };
       entry.seconds += track.seconds;
-      tracks.set(id, entry);
+      tracks.set(key, entry);
     }
     for (const [projectId, seconds] of Object.entries(day.projects)) {
       const entry = projects.get(projectId) ?? { projectId: ProjectId.make(projectId), seconds: 0 };
@@ -151,12 +222,48 @@ export function summarizeListening(
     }
     return { date, seconds: day.seconds };
   });
+  const byMonth = dayTotals.length > 31;
   return {
     totalSec: dayTotals.reduce((sum, day) => sum + day.seconds, 0),
-    days: dayTotals,
+    days: byMonth ? bucketByMonth(dayTotals) : dayTotals,
+    bucket: byMonth ? "month" : "day",
     artists: top(artists),
     tracks: top(tracks),
     projects: top(projects),
+    imported: importedHistory(file),
+  };
+}
+
+/** Days are the server's local days, matching what the watcher records. */
+export function buildImportedListening(
+  plays: ReadonlyArray<ImportedPlay>,
+  skipped: number,
+  importedAt: string,
+): ImportedListening | null {
+  if (plays.length === 0) return null;
+  const file = emptyListeningStats();
+  let firstDay: string | null = null;
+  let lastDay: string | null = null;
+  for (const play of plays) {
+    const day = localDayKey(play.startMs);
+    if (firstDay === null || day < firstDay) firstDay = day;
+    if (lastDay === null || day > lastDay) lastDay = day;
+    creditListening(file, {
+      day,
+      trackId: `${play.name}\u0000${play.artist}`,
+      name: play.name,
+      artist: play.artist,
+      seconds: play.seconds,
+      projectIds: [],
+    });
+  }
+  return {
+    plays: plays.length,
+    firstDay: firstDay!,
+    lastDay: lastDay!,
+    skipped,
+    importedAt,
+    days: file.days,
   };
 }
 
@@ -167,6 +274,10 @@ export class MusicListeningStats extends Context.Service<
     readonly credit: (credit: ListeningCredit) => Effect.Effect<void>;
     readonly flush: Effect.Effect<void>;
     readonly summary: (input: MusicStatsInput) => Effect.Effect<MusicStats, MusicError>;
+    readonly importHistory: (
+      input: MusicImportHistoryInput,
+    ) => Effect.Effect<MusicImportedHistory, MusicError>;
+    readonly removeImportedHistory: Effect.Effect<void, MusicError>;
   }
 >()("t3/music/MusicListeningStats") {}
 
@@ -218,7 +329,18 @@ const make = Effect.gen(function* () {
       );
     }
     loaded = Option.isSome(decoded)
-      ? { version: 1, days: reviveDays(decoded.value.days) }
+      ? {
+          version: 1,
+          days: reviveDays(decoded.value.days),
+          ...(decoded.value.imported === undefined
+            ? {}
+            : {
+                imported: {
+                  ...decoded.value.imported,
+                  days: reviveDays(decoded.value.imported.days),
+                },
+              }),
+        }
       : emptyListeningStats();
     return loaded;
   });
@@ -235,16 +357,22 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // Callers hold the lock.
+  const write = Effect.gen(function* () {
+    if (loaded === null) return;
+    pruneListening(loaded, yield* Clock.currentTimeMillis);
+    const contents = yield* encodeStatsFile(loaded);
+    yield* writeFileStringAtomically({ filePath, contents }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    dirty = false;
+  });
+
   const flush = lock.withPermits(1)(
     Effect.gen(function* () {
       if (!dirty || loaded === null || readOnly) return;
-      pruneListening(loaded, yield* Clock.currentTimeMillis);
-      const contents = yield* encodeStatsFile(loaded);
-      yield* writeFileStringAtomically({ filePath, contents }).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-      );
-      dirty = false;
+      yield* write;
     }).pipe(
       Effect.catchCause((cause) => Effect.logWarning("music stats flush failed", { cause })),
       Effect.withSpan("MusicListeningStats.flush"),
@@ -256,9 +384,85 @@ const make = Effect.gen(function* () {
     return summarizeListening(file, input.days, yield* Clock.currentTimeMillis);
   });
 
+  const importFailure = (reason: MusicError["reason"], cause?: unknown) =>
+    new MusicError({
+      operation: "import-history",
+      reason,
+      ...(cause === undefined ? {} : { cause }),
+    });
+
+  /** Only the two Apple Music files are read; the rest of the export is never opened. */
+  const findActivityFolder = Effect.fnUntraced(function* (input: string) {
+    const root = path.resolve(
+      yield* expandHomePath(input.trim()).pipe(Effect.provideService(Path.Path, path)),
+    );
+    if (!(yield* fileSystem.exists(root).pipe(Effect.orElseSucceed(() => false)))) {
+      return yield* importFailure("not-found");
+    }
+    for (const folder of [
+      root,
+      path.join(root, ACTIVITY_FOLDER),
+      path.join(root, "Apple_Media_Services", ACTIVITY_FOLDER),
+    ]) {
+      const exists = yield* fileSystem
+        .exists(path.join(folder, PLAY_ACTIVITY_FILE))
+        .pipe(Effect.orElseSucceed(() => false));
+      if (exists) return folder;
+    }
+    return yield* importFailure("invalid-export");
+  });
+
+  const readOptional = (filePath: string) =>
+    fileSystem.readFileString(filePath).pipe(Effect.option, Effect.map(Option.getOrNull));
+
+  const importHistory = Effect.fn("MusicListeningStats.importHistory")(function* (
+    input: MusicImportHistoryInput,
+  ) {
+    const folder = yield* findActivityFolder(input.path);
+    const playActivity = yield* fileSystem
+      .readFileString(path.join(folder, PLAY_ACTIVITY_FILE))
+      .pipe(Effect.mapError((cause) => importFailure("unavailable", cause)));
+    const dailyTracks = yield* readOptional(path.join(folder, DAILY_TRACKS_FILE));
+    const parsed = parseAppleMusicHistory(playActivity, dailyTracks);
+    if (parsed === null) return yield* importFailure("invalid-export");
+    const importedAt = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+    const imported = buildImportedListening(parsed.plays, parsed.skipped, importedAt);
+    if (imported === null) return yield* importFailure("invalid-export");
+    yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        const file = yield* load;
+        if (readOnly) return yield* importFailure("unavailable");
+        file.imported = imported;
+        yield* write.pipe(Effect.mapError((cause) => importFailure("unavailable", cause)));
+      }),
+    );
+    const { days: _days, ...summary } = imported;
+    return summary;
+  });
+
+  const removeImportedHistory = Effect.fn("MusicListeningStats.removeImportedHistory")(
+    function* () {
+      yield* lock.withPermits(1)(
+        Effect.gen(function* () {
+          const file = yield* load;
+          if (file.imported === undefined) return;
+          if (readOnly) return yield* importFailure("unavailable");
+          delete file.imported;
+          yield* write.pipe(Effect.mapError((cause) => importFailure("unavailable", cause)));
+        }),
+      );
+    },
+  );
+
   yield* Effect.addFinalizer(() => flush);
 
-  return MusicListeningStats.of({ credit, flush, summary });
+  return MusicListeningStats.of({
+    credit,
+    flush,
+    summary,
+    importHistory,
+    removeImportedHistory: removeImportedHistory(),
+  });
 });
 
 export const layer = Layer.effect(MusicListeningStats, make);
@@ -273,6 +477,12 @@ export const layerMemory = Layer.sync(MusicListeningStats, () => {
     flush: Effect.void,
     summary: Effect.fnUntraced(function* (input: MusicStatsInput) {
       return summarizeListening(file, input.days, yield* Clock.currentTimeMillis);
+    }),
+    importHistory: Effect.fn("MusicListeningStats.importHistory")(function* () {
+      return yield* new MusicError({ operation: "import-history", reason: "unsupported" });
+    }),
+    removeImportedHistory: Effect.sync(() => {
+      delete file.imported;
     }),
   });
 });

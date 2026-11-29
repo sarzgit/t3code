@@ -173,13 +173,36 @@ export const MusicArtwork = Schema.Struct({
 });
 export type MusicArtwork = typeof MusicArtwork.Type;
 
-export const MusicStatsInput = Schema.Struct({ days: Schema.Literals([1, 7, 30]) });
+export const MusicStatsInput = Schema.Struct({ days: Schema.Literals([1, 7, 30, 365, "all"]) });
 export type MusicStatsInput = typeof MusicStatsInput.Type;
+
+/** Plays imported from Apple's privacy export, kept apart from what the watcher recorded. */
+export const MusicImportedHistory = Schema.Struct({
+  plays: Schema.Int,
+  /** Server-local `YYYY-MM-DD` of the first and last imported play. */
+  firstDay: Schema.String,
+  lastDay: Schema.String,
+  /** Play rows left out: no duration, no song name, video, a bad timestamp, or a repeat. */
+  skipped: Schema.Int,
+  importedAt: Schema.String,
+});
+export type MusicImportedHistory = typeof MusicImportedHistory.Type;
+
+export const MusicImportHistoryInput = Schema.Struct({
+  /** The export folder, or any folder inside it down to "Apple Music Activity". `~` is allowed. */
+  path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+});
+export type MusicImportHistoryInput = typeof MusicImportHistoryInput.Type;
 
 export const MusicStats = Schema.Struct({
   totalSec: Schema.Number,
-  /** One entry per day in the range, oldest first, in the server's local time. */
+  /**
+   * Oldest first, in the server's local time: one entry per day, or per month (dated the
+   * first) when `bucket` is "month".
+   */
   days: Schema.Array(Schema.Struct({ date: Schema.String, seconds: Schema.Number })),
+  bucket: Schema.optionalKey(Schema.Literals(["day", "month"])),
+  imported: Schema.optionalKey(Schema.NullOr(MusicImportedHistory)),
   artists: Schema.Array(Schema.Struct({ name: MusicText, seconds: Schema.Number })),
   tracks: Schema.Array(
     Schema.Struct({ name: MusicText, artist: MusicText, seconds: Schema.Number }),
@@ -201,8 +224,15 @@ export class MusicError extends Schema.TaggedError<MusicError>()("MusicError", {
     "control",
     "artwork",
     "stats",
+    "import-history",
   ]),
-  reason: Schema.Literals(["unsupported", "permission-denied", "not-found", "unavailable"]),
+  reason: Schema.Literals([
+    "unsupported",
+    "permission-denied",
+    "not-found",
+    "unavailable",
+    "invalid-export",
+  ]),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
@@ -211,12 +241,17 @@ export class MusicError extends Schema.TaggedError<MusicError>()("MusicError", {
         return "Music control needs a T3 Code server running on macOS.";
       case "permission-denied":
         return "Allow T3 Code to control Music in System Settings › Privacy & Security › Automation.";
+      case "invalid-export":
+        return "No Apple Music Play Activity.csv with the expected columns was found in that folder.";
       case "not-found":
+        if (this.operation === "import-history") return "That folder does not exist.";
         return this.operation === "play-track"
           ? "That song is no longer in this playlist."
           : "That playlist is no longer in your Music library.";
       case "unavailable":
-        return "The Music app did not respond. Try again.";
+        return this.operation === "import-history"
+          ? "The history could not be read or saved. Try again."
+          : "The Music app did not respond. Try again.";
     }
   }
 }
