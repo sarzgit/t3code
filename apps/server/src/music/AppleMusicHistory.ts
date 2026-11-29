@@ -18,6 +18,8 @@ export interface ImportedPlay {
   readonly seconds: number;
   readonly name: string;
   readonly artist: string;
+  /** Played on a Mac, which the watcher may also have seen. Unknown devices count as a Mac. */
+  readonly onMac: boolean;
 }
 
 export interface ParsedAppleMusicHistory {
@@ -103,6 +105,8 @@ const PLAY_COLUMNS = [
   "Media Type",
   "Song Name",
 ] as const;
+/** Export "Device Type" values for devices the Mac's Music watcher cannot see. */
+const OTHER_DEVICE_TYPES = new Set(["IPHONE", "IPAD", "IPOD", "GAME_CONSOLE", "APPLE_TV", "WATCH"]);
 const DAILY_COLUMNS = ["Date Played", "Track Description"] as const;
 
 /** Whether the header row is a Play Activity export; checked before anything else is read. */
@@ -152,6 +156,7 @@ export function parseAppleMusicHistory(
   let skipped = 0;
   const valid = readCsv(playActivityCsv, (header) => {
     const get = columns(header, PLAY_COLUMNS);
+    const deviceType = header.indexOf("Device Type");
     return get === null
       ? null
       : (row) => {
@@ -181,6 +186,7 @@ export function parseAppleMusicHistory(
             seconds: Math.min(cappedMs / 1000, MAX_PLAY_SECONDS),
             name,
             artist: artistFor(name, startMs).slice(0, MAX_TEXT),
+            onMac: !OTHER_DEVICE_TYPES.has(row[deviceType] ?? ""),
           });
         };
   });

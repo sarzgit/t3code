@@ -13065,5 +13065,5 @@
   "68a6bcbbcdd57484": "Import again",
   "31670916c52c882b": "Import",
   "40716fc6c9f6a229": "Imported {plays, plural, =1 {1 play} other {{plays} plays}} from {first} to {last}. Skipped {skipped, plural, =1 {1 row} other {{skipped} rows}}.",
-  "cfd5bd7e0287e8b8": "Use the Apple Media Services export from privacy.apple.com. Importing again replaces the earlier import, and days T3 Code already recorded keep their own numbers."
+  "c675df64888db6c3": "Use the Apple Media Services export from privacy.apple.com. Importing again replaces the earlier import."
 }

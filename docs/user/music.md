@@ -37,8 +37,9 @@ export, and enter its folder under **Settings → Music → Import Apple Music h
 **Choose…** opens a folder picker). The folder must be on the Mac running the server.
 
 T3 Code reads only the two Apple Music play history files in the export, and the history stays on
-that Mac. Importing again replaces the earlier import, so nothing is counted twice. A day T3 Code
-already recorded keeps its own numbers instead of adding the imported plays for that day.
+that Mac. Importing again replaces the earlier import, so nothing is counted twice. On a day T3 Code
+already recorded, it keeps its own record of the Mac and adds only the imported plays from your
+iPhone, iPad or other devices.
 **Remove** deletes the imported history and leaves what T3 Code recorded.
 
 The first time, macOS asks whether T3 Code may control Music. If you declined, allow it under

@@ -201,7 +201,7 @@ function ImportHistory({
       ) : null}
       <p className="text-xs text-muted-foreground">
         {gt(
-          "Use the Apple Media Services export from privacy.apple.com. Importing again replaces the earlier import, and days T3 Code already recorded keep their own numbers.",
+          "Use the Apple Media Services export from privacy.apple.com. Importing again replaces the earlier import.",
         )}
       </p>
     </section>

@@ -68,12 +68,14 @@ describe("imported history", () => {
     dayOffset: number,
     seconds: number,
     name = "Old Song",
+    onMac = true,
   ) => ({
     eventId,
     startMs: NOW - dayOffset * DAY_MS,
     seconds,
     name,
     artist: "Old Artist",
+    onMac,
   });
 
   it("fills days the watcher never saw and never adds to a day it did", () => {
@@ -101,6 +103,26 @@ describe("imported history", () => {
       skipped: 1,
       importedAt: "2026-11-13T12:00:00.000Z",
     });
+  });
+
+  it("adds other devices' plays to a day the watcher saw, but not the Mac's", () => {
+    const file = Stats.emptyListeningStats();
+    Stats.creditListening(file, credit(0, "A", "Old Artist", 100));
+    file.imported = Stats.buildImportedListening(
+      [
+        importedPlay("mac", 0, 90),
+        importedPlay("phone", 0, 40, "Phone Song", false),
+        importedPlay("old-mac", 1, 30),
+        importedPlay("old-phone", 1, 20, "Phone Song", false),
+      ],
+      0,
+      "x",
+    )!;
+    const week = Stats.summarizeListening(file, 7, NOW);
+    assert.strictEqual(week.days[6]!.seconds, 140);
+    // A day the watcher missed takes every imported play.
+    assert.strictEqual(week.days[5]!.seconds, 50);
+    assert.strictEqual(week.totalSec, 190);
   });
 
   it("merges the same song from the watcher and the import by name and artist", () => {

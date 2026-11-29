@@ -4,7 +4,7 @@ import { isPlayActivityHeader, parseAppleMusicHistory, parseCsv } from "./AppleM
 
 // Real export column names, a subset in a different order; every value is synthetic.
 const PLAY_HEADER =
-  '"Album Name","Event End Timestamp","Event ID","Event Start Timestamp","Event Type","Media Duration In Milliseconds","Media Type","Play Duration Milliseconds","Song Name","UTC Offset In Seconds"';
+  '"Album Name","Device Type","Event End Timestamp","Event ID","Event Start Timestamp","Event Type","Media Duration In Milliseconds","Media Type","Play Duration Milliseconds","Song Name","UTC Offset In Seconds"';
 const play = (fields: {
   id: string;
   type?: string;
@@ -13,9 +13,11 @@ const play = (fields: {
   mediaMs?: string;
   media?: string;
   song?: string;
+  device?: string;
 }) =>
   [
     "Album",
+    fields.device ?? "MACINTOSH",
     "",
     fields.id,
     fields.start ?? "2026-03-04T10:00:00.000Z",
@@ -88,6 +90,25 @@ describe("parseAppleMusicHistory", () => {
       parsed.plays.map((entry) => entry.artist),
       // A song two artists share is left blank on a day neither played it.
       ["First Artist", "Second Artist", "", "Only Artist", ""],
+    );
+  });
+
+  it("marks plays from an iPhone or console, and treats an unknown device as the Mac", () => {
+    const csv = [
+      PLAY_HEADER,
+      play({ id: "mac" }),
+      play({ id: "phone", device: "IPHONE" }),
+      play({ id: "console", device: "GAME_CONSOLE" }),
+      play({ id: "unknown", device: "" }),
+    ].join("\n");
+    assert.deepStrictEqual(
+      parseAppleMusicHistory(csv, null)!.plays.map((entry) => [entry.eventId, entry.onMac]),
+      [
+        ["mac", true],
+        ["phone", false],
+        ["console", false],
+        ["unknown", true],
+      ],
     );
   });
 

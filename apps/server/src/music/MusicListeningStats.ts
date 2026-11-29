@@ -56,6 +56,8 @@ const StatsImported = Schema.Struct({
   skipped: Schema.Number,
   importedAt: Schema.String,
   days: Schema.Record(Schema.String, StatsDay),
+  /** The same plays minus the Mac's; absent in imports made before devices were told apart. */
+  otherDeviceDays: Schema.optionalKey(Schema.Record(Schema.String, StatsDay)),
 });
 const StatsFile = Schema.Struct({
   version: Schema.Literal(1),
@@ -71,6 +73,7 @@ interface ListeningDay {
 }
 export interface ImportedListening extends MusicImportedHistory {
   readonly days: Record<string, ListeningDay>;
+  readonly otherDeviceDays?: Record<string, ListeningDay>;
 }
 export interface ListeningStatsFile {
   readonly version: 1;
@@ -152,9 +155,18 @@ export function pruneListening(file: ListeningStatsFile, todayMs: number): void 
 const top = <A>(entries: Map<string, A & { seconds: number }>) =>
   [...entries.values()].toSorted((left, right) => right.seconds - left.seconds).slice(0, TOP_COUNT);
 
-/** The watcher's record of a day wins, so a day it saw is never counted twice. */
-function listeningDay(file: ListeningStatsFile, date: string): ListeningDay | undefined {
-  return file.days[date] ?? file.imported?.days[date];
+/**
+ * A day the watcher saw keeps its own record of this Mac and adds only imported plays from other
+ * devices, so no play is counted twice.
+ */
+function listeningDays(file: ListeningStatsFile, date: string): ReadonlyArray<ListeningDay> {
+  const live = file.days[date];
+  if (live === undefined) {
+    const imported = file.imported?.days[date];
+    return imported === undefined ? [] : [imported];
+  }
+  const otherDevices = file.imported?.otherDeviceDays?.[date];
+  return otherDevices === undefined ? [live] : [live, otherDevices];
 }
 
 function earliestDay(file: ListeningStatsFile): string | null {
@@ -201,26 +213,31 @@ export function summarizeListening(
   const tracks = new Map<string, { name: string; artist: string; seconds: number }>();
   const projects = new Map<string, { projectId: ProjectId; seconds: number }>();
   const dayTotals = rangeDayKeys(file, days, todayMs).map((date) => {
-    const day = listeningDay(file, date);
-    if (day === undefined) return { date, seconds: 0 };
-    for (const [name, seconds] of Object.entries(day.artists)) {
-      const entry = artists.get(name) ?? { name, seconds: 0 };
-      entry.seconds += seconds;
-      artists.set(name, entry);
+    let daySeconds = 0;
+    for (const day of listeningDays(file, date)) {
+      daySeconds += day.seconds;
+      for (const [name, seconds] of Object.entries(day.artists)) {
+        const entry = artists.get(name) ?? { name, seconds: 0 };
+        entry.seconds += seconds;
+        artists.set(name, entry);
+      }
+      // By name and artist: imported plays have no Music persistent id to match live ones.
+      for (const track of Object.values(day.tracks)) {
+        const key = `${track.name}\u0000${track.artist}`;
+        const entry = tracks.get(key) ?? { name: track.name, artist: track.artist, seconds: 0 };
+        entry.seconds += track.seconds;
+        tracks.set(key, entry);
+      }
+      for (const [projectId, seconds] of Object.entries(day.projects)) {
+        const entry = projects.get(projectId) ?? {
+          projectId: ProjectId.make(projectId),
+          seconds: 0,
+        };
+        entry.seconds += seconds;
+        projects.set(projectId, entry);
+      }
     }
-    // By name and artist: imported plays have no Music persistent id to match live ones.
-    for (const track of Object.values(day.tracks)) {
-      const key = `${track.name}\u0000${track.artist}`;
-      const entry = tracks.get(key) ?? { name: track.name, artist: track.artist, seconds: 0 };
-      entry.seconds += track.seconds;
-      tracks.set(key, entry);
-    }
-    for (const [projectId, seconds] of Object.entries(day.projects)) {
-      const entry = projects.get(projectId) ?? { projectId: ProjectId.make(projectId), seconds: 0 };
-      entry.seconds += seconds;
-      projects.set(projectId, entry);
-    }
-    return { date, seconds: day.seconds };
+    return { date, seconds: daySeconds };
   });
   const byMonth = dayTotals.length > 31;
   return {
@@ -242,20 +259,23 @@ export function buildImportedListening(
 ): ImportedListening | null {
   if (plays.length === 0) return null;
   const file = emptyListeningStats();
+  const otherDevices = emptyListeningStats();
   let firstDay: string | null = null;
   let lastDay: string | null = null;
   for (const play of plays) {
     const day = localDayKey(play.startMs);
     if (firstDay === null || day < firstDay) firstDay = day;
     if (lastDay === null || day > lastDay) lastDay = day;
-    creditListening(file, {
+    const credit = {
       day,
       trackId: `${play.name}\u0000${play.artist}`,
       name: play.name,
       artist: play.artist,
       seconds: play.seconds,
       projectIds: [],
-    });
+    };
+    creditListening(file, credit);
+    if (!play.onMac) creditListening(otherDevices, credit);
   }
   return {
     plays: plays.length,
@@ -264,6 +284,7 @@ export function buildImportedListening(
     skipped,
     importedAt,
     days: file.days,
+    otherDeviceDays: otherDevices.days,
   };
 }
 
@@ -338,6 +359,9 @@ const make = Effect.gen(function* () {
                 imported: {
                   ...decoded.value.imported,
                   days: reviveDays(decoded.value.imported.days),
+                  ...(decoded.value.imported.otherDeviceDays === undefined
+                    ? {}
+                    : { otherDeviceDays: reviveDays(decoded.value.imported.otherDeviceDays) }),
                 },
               }),
         }
@@ -436,7 +460,7 @@ const make = Effect.gen(function* () {
         yield* write.pipe(Effect.mapError((cause) => importFailure("unavailable", cause)));
       }),
     );
-    const { days: _days, ...summary } = imported;
+    const { days: _days, otherDeviceDays: _otherDeviceDays, ...summary } = imported;
     return summary;
   });
 
