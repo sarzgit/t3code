@@ -27,6 +27,7 @@ export type SettingsPath =
   | "/settings/diffs"
   | "/settings/keybindings"
   | "/settings/snap-shot"
+  | "/settings/music"
   | "/settings/providers"
   | "/settings/threads"
   | "/settings/browser"
@@ -105,6 +106,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
+  "/settings/music": msg("Music"),
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
@@ -150,6 +152,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
+      "/settings/music",
     ],
   },
   {
@@ -1087,6 +1090,30 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "snap-shot-enabled",
   },
   {
+    id: "music-player",
+    title: msg("Music player"),
+    to: "/settings/music",
+    searchTerms: [msg("apple music playlists songs now playing sidebar")],
+  },
+  {
+    id: "music-agent-cue",
+    title: msg("When an agent needs you"),
+    to: "/settings/music",
+    searchTerms: [msg("music volume duck pause approval question agent")],
+  },
+  {
+    id: "music-hidden-playlists",
+    title: msg("Hidden playlists"),
+    to: "/settings/music",
+    searchTerms: [msg("music restore removed playlists")],
+  },
+  {
+    id: "music-listening",
+    title: msg("Listening stats"),
+    to: "/settings/music",
+    searchTerms: [msg("music stats top artists songs time listened")],
+  },
+  {
     id: "providers",
     title: msg("Providers"),
     to: "/settings/providers",
@@ -1543,6 +1570,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/chat": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,
+  "/settings/music": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/threads": null,

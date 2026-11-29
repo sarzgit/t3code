@@ -81,7 +81,10 @@ import {
   MonitorIcon,
   PinIcon,
   PinOffIcon,
+  PlayIcon,
   PlugIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -124,6 +127,8 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
+import { musicEnvironment, musicEnvironmentIdFor, useMusicPlayerEnabled } from "../state/music";
+import { useMusicShortcuts } from "../shortcuts/useMusicShortcuts";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
@@ -336,6 +341,7 @@ const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
 
 export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
+  useMusicShortcuts();
   const state = useCommandPaletteStore();
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
   const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
@@ -493,6 +499,8 @@ function OpenCommandPaletteDialog(props: {
   });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
   const startTriage = useStartTriage();
+  const musicPlayerEnabled = useMusicPlayerEnabled();
+  const runMusicControl = useAtomCommand(musicEnvironment.control);
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
   });
@@ -766,6 +774,11 @@ function OpenCommandPaletteDialog(props: {
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
   const scratchTargetEnvironmentId = scratchEnvironmentId(currentProjectEnvironmentId);
+  const musicEnvironmentId = musicEnvironmentIdFor(
+    musicPlayerEnabled,
+    environments.find((environment) => environment.environmentId === primaryEnvironmentId),
+  );
+  const canControlMusic = useAtomValue(musicEnvironment.control.permissionAtom(musicEnvironmentId));
   const supportsTriage = (environmentId: EnvironmentId | null) =>
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
       ?.environment.capabilities.triage === true;
@@ -1440,6 +1453,45 @@ function OpenCommandPaletteDialog(props: {
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
     });
+  }
+
+  if (musicEnvironmentId !== null && canControlMusic) {
+    const musicActions = [
+      {
+        tag: "play-pause",
+        title: gt("Music: Play/Pause"),
+        icon: PlayIcon,
+        terms: ["pause", "resume"],
+        shortcutCommand: "music.playPause",
+      },
+      {
+        tag: "next",
+        title: gt("Music: Next track"),
+        icon: SkipForwardIcon,
+        terms: ["skip"],
+        shortcutCommand: "music.next",
+      },
+      {
+        tag: "previous",
+        title: gt("Music: Previous track"),
+        icon: SkipBackIcon,
+        terms: ["back"],
+        shortcutCommand: "music.previous",
+      },
+    ] as const;
+    for (const action of musicActions) {
+      actionItems.push({
+        kind: "action",
+        value: `action:music-${action.tag}`,
+        searchTerms: ["music", "song", "track", "apple music", ...action.terms],
+        title: action.title,
+        icon: <action.icon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: action.shortcutCommand,
+        run: async () => {
+          await runMusicControl({ environmentId: musicEnvironmentId, input: { _tag: action.tag } });
+        },
+      });
+    }
   }
 
   if (activeThreadKey !== null && supportsThreadFind) {

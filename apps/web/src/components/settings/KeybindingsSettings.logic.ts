@@ -540,6 +540,9 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "view.reopenClosed": msg("Reopen Closed Tab"),
   "preview.focusUrl": msg("Preview: Focus URL"),
   "preview.find": msg("Preview: Find on Page"),
+  "music.playPause": msg("Music: Play/Pause"),
+  "music.next": msg("Music: Next Track"),
+  "music.previous": msg("Music: Previous Track"),
 };
 
 export function commandLabel(command: KeybindingCommand, resolve: MessageResolver = m): string {
