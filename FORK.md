@@ -6,6 +6,7 @@ This is Sahil's personal fork of pingdotgg/t3code: his own features on top of Ni
 
 - Never quit, kill or restart the running T3 Code (Nightly) app in /Applications, and never touch ~/.t3. This clone is not the running app.
 - Keep `main` level with `upstream/main` (pingdotgg/t3code). Build features on branches, not on `main`.
+- `sarz` is the build branch: upstream plus my features. Merge feature PRs into `sarz`, never `main`.
 - Worktrees go in ~/Code/.worktrees/t3code/<branch>.
 - No secrets or tokens in the repo.
 
