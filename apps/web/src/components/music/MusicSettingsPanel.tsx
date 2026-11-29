@@ -4,6 +4,7 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   type EnvironmentId,
   type MusicAgentCue,
+  type MusicPlaylistChange,
   type MusicPlaylistPreferences,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -12,6 +13,7 @@ import { useState } from "react";
 
 import { updateClientSettings, useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useEnvironmentQuery } from "~/state/query";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { musicEnvironment, useMusicHostEnvironmentId, useMusicPlayerEnabled } from "~/state/music";
@@ -211,7 +213,7 @@ function HiddenPlaylistsSection({ environmentId }: { environmentId: EnvironmentI
   );
 }
 
-function HiddenPlaylistList({
+export function HiddenPlaylistList({
   environmentId,
   hiddenIds,
   canWrite,
@@ -222,7 +224,11 @@ function HiddenPlaylistList({
 }) {
   const gt = useGT();
   const query = useEnvironmentQuery(musicEnvironment.playlists({ environmentId, input: {} }));
-  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  // setMusicPlaylists is a patch-only key, which useUpdateEnvironmentSettings treats as a
+  // client setting and drops, so it goes straight to the server.
+  const saveSettings = useAtomCommand(serverEnvironment.updateSettings);
+  const place = (changes: ReadonlyArray<MusicPlaylistChange>) =>
+    void saveSettings({ environmentId, input: { patch: { setMusicPlaylists: changes } } });
   if (query.data === null) {
     return query.error ? (
       <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
@@ -251,9 +257,7 @@ function HiddenPlaylistList({
             size="xs"
             disabled={!canWrite}
             aria-label={gt("Restore {name}", { name: playlist.name })}
-            onClick={() =>
-              updateSettings({ setMusicPlaylists: [{ id: playlist.id, placement: "listed" }] })
-            }
+            onClick={() => place([{ id: playlist.id, placement: "listed" }])}
           >
             {gt("Restore")}
           </Button>
@@ -271,11 +275,7 @@ function HiddenPlaylistList({
             variant="ghost"
             size="xs"
             disabled={!canWrite}
-            onClick={() =>
-              updateSettings({
-                setMusicPlaylists: missing.map((id) => ({ id, placement: "listed" as const })),
-              })
-            }
+            onClick={() => place(missing.map((id) => ({ id, placement: "listed" as const })))}
           >
             {gt("Clear", { $context: "forget removed playlists" })}
           </Button>
