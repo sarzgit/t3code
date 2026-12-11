@@ -544,8 +544,13 @@ function NoEffortRow() {
   );
 }
 
-/** The model picker's effort column: the selected model's levels and its other options. */
-export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | null }) {
+/** The model picker's right inspector: reasoning levels, model options, speed, and permissions. */
+export function ComposerEffortColumn(props: {
+  traits: TraitsSelectionInput | null;
+  runtimeMode?: RuntimeMode;
+  runtimeModeOptions?: ReadonlyArray<RuntimeModeOption>;
+  onRuntimeModeChange?: (mode: RuntimeMode) => void;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const picker = use(DockedPickerContext);
@@ -578,14 +583,32 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
         // Capture, so Up and Down on an option row move rows instead of opening its menu.
         onKeyDownCapture={moveBetweenRows}
       >
-        {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow />}
+        {props.traits ? (
+          <>
+            <EffortLevels traits={props.traits} />
+            <ColumnSpeedControls traits={props.traits} />
+          </>
+        ) : (
+          <NoEffortRow />
+        )}
       </div>
+      {props.runtimeMode !== undefined &&
+      props.runtimeModeOptions !== undefined &&
+      props.onRuntimeModeChange !== undefined ? (
+        <div className="shrink-0 border-t border-border/70 px-2 py-1.5">
+          <PermissionsMenu
+            runtimeMode={props.runtimeMode}
+            options={props.runtimeModeOptions}
+            onChange={props.onRuntimeModeChange}
+          />
+        </div>
+      ) : null}
     </>
   );
 }
 
 const FOOTER_SEGMENT =
-  "flex h-6 cursor-pointer items-center justify-center gap-1 px-2 text-muted-foreground text-xs outline-none first:rounded-l-md last:rounded-r-md hover:text-foreground data-checked:bg-input/72 data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "flex h-6 flex-1 cursor-pointer items-center justify-center gap-1 px-2 text-muted-foreground text-xs outline-none first:rounded-l-md last:rounded-r-md hover:text-foreground data-checked:bg-input/72 data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 function SpeedSegment(props: {
   checked: boolean;
@@ -620,6 +643,21 @@ function SpeedSegment(props: {
   );
 }
 
+function ColumnSpeedControls(props: { traits: TraitsSelectionInput }) {
+  const traits = useTraitsSelection(props.traits);
+  const { speedSelect, fastToggle, ultracodeToggle } = splitSpeed(
+    traits.selectDescriptors,
+    traits.booleanDescriptors,
+  );
+  if (traits.modelIsUnavailable || (!speedSelect && !fastToggle && !ultracodeToggle)) return null;
+  return (
+    <div className="mt-1 flex flex-col gap-1.5 border-t border-border/70 pt-2">
+      <SpeedControl traits={props.traits} />
+      <UltracodeControl traits={props.traits} />
+    </div>
+  );
+}
+
 function SpeedControl(props: { traits: TraitsSelectionInput }) {
   const gt = useGT();
   const traits = useTraitsSelection(props.traits);
@@ -632,7 +670,7 @@ function SpeedControl(props: { traits: TraitsSelectionInput }) {
     <div
       role="radiogroup"
       aria-label={speedSelect?.label ?? fastToggle?.label}
-      className="flex rounded-lg bg-input/40 p-0.5"
+      className="flex w-full rounded-lg bg-input/40 p-0.5"
     >
       {speedSelect
         ? selectableProviderOptionChoices(speedSelect).map((option) => (
@@ -669,7 +707,7 @@ function UltracodeControl(props: { traits: TraitsSelectionInput }) {
   if (traits.modelIsUnavailable || !ultracodeToggle) return null;
   const on = ultracodeToggle.currentValue === true;
   return (
-    <div className="flex rounded-lg bg-input/40 p-0.5">
+    <div className="flex w-full rounded-lg bg-input/40 p-0.5">
       <button
         type="button"
         aria-pressed={on}
@@ -684,7 +722,7 @@ function UltracodeControl(props: { traits: TraitsSelectionInput }) {
   );
 }
 
-/** Permissions change rarely, so the footer names the mode and nests the choice in a menu. */
+/** Permissions sit pinned at the base of the right inspector column. */
 function PermissionsMenu(props: {
   runtimeMode: RuntimeMode;
   options: ReadonlyArray<RuntimeModeOption>;
@@ -711,13 +749,13 @@ function PermissionsMenu(props: {
             type="button"
             data-composer-permissions-trigger
             aria-label={gt`Permissions: ${{ mode: current.label }}`}
-            className="ms-auto flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs outline-none hover:bg-foreground/[0.09] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-foreground/[0.09] data-popup-open:text-foreground"
+            className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs outline-none hover:bg-foreground/[0.09] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-foreground/[0.09] data-popup-open:text-foreground"
           />
         }
       >
-        <CurrentIcon aria-hidden="true" className="size-3.5" />
-        {current.label}
-        <ChevronUpIcon aria-hidden="true" className="size-3" />
+        <CurrentIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-left">{current.label}</span>
+        <ChevronUpIcon aria-hidden="true" className="size-3 shrink-0" />
       </MenuTrigger>
       <MenuPopup
         side="top"
@@ -749,25 +787,5 @@ function PermissionsMenu(props: {
         />
       </MenuPopup>
     </Menu>
-  );
-}
-
-/** The model picker's footer: speed stays one click away, permissions sit one menu deeper. */
-export function ComposerPickerFooter(props: {
-  traits: TraitsSelectionInput | null;
-  runtimeMode: RuntimeMode;
-  runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
-  onRuntimeModeChange: (mode: RuntimeMode) => void;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
-      {props.traits ? <SpeedControl traits={props.traits} /> : null}
-      {props.traits ? <UltracodeControl traits={props.traits} /> : null}
-      <PermissionsMenu
-        runtimeMode={props.runtimeMode}
-        options={props.runtimeModeOptions}
-        onChange={props.onRuntimeModeChange}
-      />
-    </div>
   );
 }

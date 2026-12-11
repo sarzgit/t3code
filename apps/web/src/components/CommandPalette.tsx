@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, part as gtPart, plural, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
@@ -69,11 +69,14 @@ import {
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
+  Columns2Icon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  LayoutGridIcon,
+  Maximize2Icon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -88,6 +91,7 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  XIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
@@ -138,6 +142,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
+import { isMultiPaneActive, useWorkspacePanesStore } from "../workspacePanesStore";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
 import { useNewProject } from "../hooks/useNewProject";
@@ -2070,6 +2075,70 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/settings" });
     },
   });
+
+  const workspacePanes = useWorkspacePanesStore((state) => state.panes);
+  const workspaceFocusedPaneId = useWorkspacePanesStore((state) => state.focusedPaneId);
+  const workspaceSavedLayouts = useWorkspacePanesStore((state) => state.savedLayouts);
+  if (isMultiPaneActive({ panes: workspacePanes })) {
+    actionItems.push({
+      kind: "action",
+      value: "action:workspace-panes:toggle-focus",
+      searchTerms: ["focus", "expand", "maximize", "pane", "column", "split", "grid"],
+      title:
+        workspaceFocusedPaneId !== null ? gt`Restore multi-column grid` : gt`Focus active column`,
+      icon: <Maximize2Icon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useWorkspacePanesStore.getState().toggleFocusPane();
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:workspace-panes:equalize",
+      searchTerms: ["equalize", "reset", "width", "columns", "panes", "split"],
+      title: gt`Equalize column widths`,
+      icon: <Columns2Icon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useWorkspacePanesStore.getState().resetPaneWidths();
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:workspace-panes:exit",
+      searchTerms: ["single", "close", "exit", "split", "columns", "panes"],
+      title: gt`Exit multi-panel view`,
+      icon: <XIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const activeRef = useWorkspacePanesStore.getState().exitMultiPane();
+        if (activeRef) {
+          await navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(activeRef),
+          });
+        }
+      },
+    });
+  }
+
+  for (const layout of workspaceSavedLayouts) {
+    const count = layout.panes.length;
+    actionItems.push({
+      kind: "action",
+      value: `action:workspace-layout:${layout.id}`,
+      searchTerms: ["layout", "workspace", "panes", "columns", "split", layout.name],
+      title: gt`Open layout: ${{ name: layout.name }}`,
+      description: gt`${plural({ count }, { one: gtPart`${{ count }} column`, other: gtPart`${{ count }} columns` })}`,
+      icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const firstRef = useWorkspacePanesStore.getState().applySavedLayout(layout.id);
+        if (firstRef) {
+          await navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(firstRef),
+          });
+        }
+      },
+    });
+  }
 
   // Every group, so an archived project's thread still opens its own settings.
   const currentProjectGroup =

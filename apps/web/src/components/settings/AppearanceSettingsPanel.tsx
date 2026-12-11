@@ -39,6 +39,9 @@ import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
+import { ThreadBackgroundEditor } from "../chat/ThreadBackgroundEditor";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useThreadAestheticsStore } from "../../threadAestheticsStore";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
@@ -108,6 +111,9 @@ export function AppearanceSettingsPanel() {
   const gt = useGT();
   const m = useMessages();
   const customThemes = useCustomThemes();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const globalBackground = useThreadAestheticsStore((state) => state.globalBackground);
+  const setGlobalBackground = useThreadAestheticsStore((state) => state.setGlobalBackground);
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -530,6 +536,21 @@ export function AppearanceSettingsPanel() {
             }
           />
         </AdvancedSettings>
+      </SettingsSection>
+
+      <SettingsSection title={gt`Thread Background`}>
+        <SettingsRow
+          title={gt`Default wallpaper`}
+          description={gt`Shown behind threads unless a project preset or individual thread sets its own background.`}
+        >
+          <div className="pt-2">
+            <ThreadBackgroundEditor
+              environmentId={primaryEnvironmentId}
+              value={globalBackground}
+              onChange={setGlobalBackground}
+            />
+          </div>
+        </SettingsRow>
       </SettingsSection>
 
       <TypographySection />

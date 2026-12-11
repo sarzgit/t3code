@@ -31,6 +31,7 @@ import { useDeviceState } from "../../state/device";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { registerThreadOverlay } from "./threadOverlayRetention";
+import { isThreadOpenInWorkspacePanes } from "~/workspacePanesStore";
 
 /**
  * Open state for overlays the chat view hosts. It lives in atoms rather than
@@ -47,7 +48,13 @@ function makeThreadOverlayAtom<T>(label: string): ThreadOverlayAtom<T> {
   );
   registerThreadOverlay((threadKey) => {
     const entry = appAtomRegistry.get(atom);
-    if (entry !== null && entry.threadKey !== threadKey) closeThreadOverlay(atom);
+    if (
+      entry !== null &&
+      entry.threadKey !== threadKey &&
+      !isThreadOpenInWorkspacePanes(entry.threadKey)
+    ) {
+      closeThreadOverlay(atom);
+    }
   });
   return atom;
 }

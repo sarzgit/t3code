@@ -32,7 +32,15 @@ import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
+import { refreshTheme } from "../hooks/useTheme";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { applyBackgroundMatchedTheme, BACKGROUND_MATCHED_THEME_ID } from "../themePalette";
+import { useThreadAestheticsStore } from "../threadAestheticsStore";
+import {
+  useActiveShellBackgroundThemeStore,
+  useMatchedBackgroundTheme,
+} from "./chat/ThreadBackgroundBackdrop";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
@@ -467,6 +475,32 @@ export function AppSidebarLayout({
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
+  const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
+  const globalBackground = useThreadAestheticsStore((state) => state.globalBackground);
+  const matchedGlobalTheme = useMatchedBackgroundTheme(primaryEnvironmentId, globalBackground);
+  const shellBackgroundTheme = useActiveShellBackgroundThemeStore((state) => state.matched);
+  const effectiveShellTheme = shellBackgroundTheme ?? matchedGlobalTheme.matched;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the background-matched palette across document.documentElement so the sidebar, chrome, and portaled popovers match the wallpaper
+  useEffect(() => {
+    if (effectiveShellTheme) {
+      applyBackgroundMatchedTheme(effectiveShellTheme.colors, effectiveShellTheme.appearance);
+      return;
+    }
+    if (document.documentElement.dataset.themeId === BACKGROUND_MATCHED_THEME_ID) {
+      refreshTheme();
+    }
+  }, [effectiveShellTheme]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores the user's stored theme if the app layout unmounts while a background-matched theme is active
+  useEffect(() => {
+    return () => {
+      if (document.documentElement.dataset.themeId === BACKGROUND_MATCHED_THEME_ID) {
+        refreshTheme();
+      }
+    };
+  }, []);
+
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,

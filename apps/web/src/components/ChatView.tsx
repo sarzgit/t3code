@@ -168,6 +168,12 @@ import {
   useState,
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
+import {
+  ThreadBackgroundBackdrop,
+  useActiveShellBackgroundThemeStore,
+  useMatchedBackgroundTheme,
+  useResolvedThreadAesthetics,
+} from "./chat/ThreadBackgroundBackdrop";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -502,6 +508,8 @@ type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
+      /** Hides the top chat header bar when a parent layout (such as multi-panel columns) provides one. */
+      hideHeader?: boolean;
       routeKind: "server";
       draftId?: never;
     }
@@ -512,6 +520,7 @@ type ChatViewProps =
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
       embedded?: never;
+      hideHeader?: boolean;
       routeKind: "draft";
       draftId: DraftId;
     };
@@ -592,6 +601,7 @@ export default function ChatView(props: ChatViewProps) {
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
     embedded: parentPanel,
+    hideHeader = false,
   } = props;
   const embedded = parentPanel !== undefined;
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
@@ -3828,6 +3838,31 @@ export default function ChatView(props: ChatViewProps) {
     openToolDiff: onOpenToolDiffStable,
     runShellCommand: runSideChatShellCommandStable,
   };
+  const threadAesthetics = useResolvedThreadAesthetics({
+    environmentId,
+    threadKey: activeThreadKey,
+    projectId: activeProject?.id ?? activeThread?.projectId ?? null,
+  });
+  const matchedBgTheme = useMatchedBackgroundTheme(environmentId, threadAesthetics.background);
+  const setShellTheme = useActiveShellBackgroundThemeStore((state) => state.setShellTheme);
+  const clearShellTheme = useActiveShellBackgroundThemeStore((state) => state.clearShellTheme);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the active chat view's background-matched theme palette to the document root and clears it on unmount
+  useEffect(() => {
+    if (embedded || hideHeader || !activeThreadKey) return;
+    setShellTheme(activeThreadKey, matchedBgTheme.matched);
+    return () => {
+      clearShellTheme(activeThreadKey);
+    };
+  }, [
+    activeThreadKey,
+    clearShellTheme,
+    embedded,
+    hideHeader,
+    matchedBgTheme.matched,
+    setShellTheme,
+  ]);
+  const hasThreadBackground = threadAesthetics.background !== null;
 
   if (!activeThread) {
     return embedded ? null : <NoActiveThreadState />;
@@ -3951,7 +3986,7 @@ export default function ChatView(props: ChatViewProps) {
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
-      {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
+      {rightPanelControlsAtRoot && !embedded && !hideHeader ? panelLayoutControls : null}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
@@ -3961,13 +3996,21 @@ export default function ChatView(props: ChatViewProps) {
         data-chat-column
         style={
           {
-            "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
+            "--chat-header-height":
+              embedded || hideHeader ? "0px" : "var(--workspace-topbar-height)",
+            ...matchedBgTheme.themeVariables,
+            ...(threadAesthetics.accentColor
+              ? {
+                  "--primary": threadAesthetics.accentColor,
+                  "--ring": threadAesthetics.accentColor,
+                }
+              : {}),
           } as CSSProperties
         }
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {embedded ? null : (
+        {embedded || hideHeader ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
@@ -4060,8 +4103,17 @@ export default function ChatView(props: ChatViewProps) {
             />
             <div
               {...conversationArea}
-              className="relative flex min-h-0 flex-1 flex-col bg-background"
+              className={cn(
+                "relative flex min-h-0 flex-1 flex-col bg-background",
+                hasThreadBackground &&
+                  "[&>*:not([data-thread-background-backdrop])]:relative [&>*:not([data-thread-background-backdrop])]:z-10",
+              )}
             >
+              <ThreadBackgroundBackdrop
+                environmentId={activeThread.environmentId}
+                threadKey={activeThreadKey}
+                projectId={activeProject?.id ?? activeThread.projectId ?? null}
+              />
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
                   pendingApprovals={pendingApprovals}

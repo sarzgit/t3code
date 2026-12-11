@@ -88,6 +88,13 @@ type CustomThemeLibrarySnapshot =
 let customThemeLibrarySnapshot: CustomThemeLibrarySnapshot | null = null;
 const themePreviewListeners = new Set<() => void>();
 let themePreviewAppearance: ThemeAppearance | null = null;
+let backgroundMatchedThemeActive = false;
+
+function setBackgroundMatchedThemeActive(active: boolean): void {
+  if (backgroundMatchedThemeActive === active) return;
+  backgroundMatchedThemeActive = active;
+  for (const listener of themePreviewListeners) listener();
+}
 
 const themeSyntaxListeners = new Set<() => void>();
 let appliedThemeSyntax: ThemeDefinition["syntax"];
@@ -116,7 +123,7 @@ export function getThemePreviewAppearance(): ThemeAppearance | null {
 }
 
 export function getThemePreviewSidebarArtwork(): boolean | null {
-  return themePreviewAppearance === null ? null : false;
+  return themePreviewAppearance !== null || backgroundMatchedThemeActive ? false : null;
 }
 
 export function subscribeToThemePreview(listener: () => void): () => void {
@@ -1753,6 +1760,27 @@ export function getThemeColorVariable(role: ThemeColorRole): string {
 }
 
 export const THEME_PREVIEW_ID = "__preview";
+export const BACKGROUND_MATCHED_THEME_ID = "__background-match";
+
+/** Applies a background-matched palette across the whole document unless a theme editor preview is active. */
+export function applyBackgroundMatchedTheme(
+  colors: ThemeColors,
+  appearance: ThemeAppearance,
+): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (!root?.style) return;
+  if (root.dataset.themeId === THEME_PREVIEW_ID) return;
+
+  root.dataset.themeId = BACKGROUND_MATCHED_THEME_ID;
+  root.classList.toggle("dark", appearance === "dark");
+  for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
+    if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
+  }
+  applyContextChipVariables(root, colors);
+  applyThemeBackground(undefined);
+  setBackgroundMatchedThemeActive(true);
+}
 
 /** Callers must restore the stored theme with refreshTheme when the draft closes. */
 export function applyThemeColorPreview(
@@ -1785,6 +1813,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   if (!root?.style) return;
 
   setThemePreviewAppearance(null);
+  setBackgroundMatchedThemeActive(false);
   const palette = getThemeDefinition(theme);
   setAppliedThemeSyntax(palette?.syntax);
   applyThemeCss(palette?.css);

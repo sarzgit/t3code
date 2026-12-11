@@ -1,4 +1,20 @@
 import {
+  CustomMediaDeleteInput,
+  CustomMediaError,
+  CustomMediaItem,
+  CustomMediaListInput,
+  CustomMediaListResult,
+  CustomMediaUploadInput,
+} from "./customMedia.ts";
+import {
+  MusicControlInput,
+  MusicError,
+  MusicPlaybackState,
+  MusicRecordListeningInput,
+  MusicStatsQueryInput,
+  MusicStatsSummary,
+} from "./music.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -545,6 +561,14 @@ export const WS_METHODS = {
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
   attachmentsDelete: "attachments.delete",
+  customMediaList: "customMedia.list",
+  customMediaUpload: "customMedia.upload",
+  customMediaDelete: "customMedia.delete",
+  musicGetState: "music.getState",
+  musicControl: "music.control",
+  musicRecordListening: "music.recordListening",
+  musicGetStats: "music.getStats",
+  musicClearStats: "music.clearStats",
 
   mcpAppsCallTool: "mcpApps.callTool",
   mcpAppsToolInfo: "mcpApps.toolInfo",
@@ -1936,6 +1960,49 @@ const WsAttachmentsDeleteRpc = Rpc.make(WS_METHODS.attachmentsDelete, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsCustomMediaListRpc = Rpc.make(WS_METHODS.customMediaList, {
+  payload: CustomMediaListInput,
+  success: CustomMediaListResult,
+  error: Schema.Union([CustomMediaError, EnvironmentAuthorizationError]),
+});
+
+const WsCustomMediaUploadRpc = Rpc.make(WS_METHODS.customMediaUpload, {
+  payload: CustomMediaUploadInput,
+  success: CustomMediaItem,
+  error: Schema.Union([CustomMediaError, EnvironmentAuthorizationError]),
+});
+
+const WsCustomMediaDeleteRpc = Rpc.make(WS_METHODS.customMediaDelete, {
+  payload: CustomMediaDeleteInput,
+  error: Schema.Union([CustomMediaError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicGetStateRpc = Rpc.make(WS_METHODS.musicGetState, {
+  success: MusicPlaybackState,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicControlRpc = Rpc.make(WS_METHODS.musicControl, {
+  payload: MusicControlInput,
+  success: MusicPlaybackState,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicRecordListeningRpc = Rpc.make(WS_METHODS.musicRecordListening, {
+  payload: MusicRecordListeningInput,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicGetStatsRpc = Rpc.make(WS_METHODS.musicGetStats, {
+  payload: MusicStatsQueryInput,
+  success: MusicStatsSummary,
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
+const WsMusicClearStatsRpc = Rpc.make(WS_METHODS.musicClearStats, {
+  error: Schema.Union([MusicError, EnvironmentAuthorizationError]),
+});
+
 const WsMcpAppsCallToolRpc = Rpc.make(WS_METHODS.mcpAppsCallTool, {
   payload: McpAppCallToolInput,
   success: McpAppCallToolResult,
@@ -2881,6 +2948,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,
+  WsCustomMediaListRpc,
+  WsCustomMediaUploadRpc,
+  WsCustomMediaDeleteRpc,
+  WsMusicGetStateRpc,
+  WsMusicControlRpc,
+  WsMusicRecordListeningRpc,
+  WsMusicGetStatsRpc,
+  WsMusicClearStatsRpc,
   WsMcpAppsCallToolRpc,
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,

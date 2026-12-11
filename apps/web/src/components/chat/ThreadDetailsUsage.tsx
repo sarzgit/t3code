@@ -31,11 +31,13 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
+import { useUsageLimitsBoardStore } from "../usage/usageLimitsBoardStore";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
   nextPoolReset,
   poolSources,
+  resolvePinnedThreadLimits,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
 } from "./ThreadDetailsUsage.logic";
@@ -71,11 +73,34 @@ export function ThreadDetailsUsage({
   sources,
 }: Omit<ThreadDetailsUsageInput, "contextWindow"> & { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const pinnedItemKeys = useUsageLimitsBoardStore((state) => state.pinnedItemKeys);
+  const hasCustomizedPins = useUsageLimitsBoardStore((state) => state.hasCustomizedPins);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
-  if (!resolved && quotas.length === 0) return null;
+  const activeDriver = providers.find((entry) => entry.instanceId === providerInstanceId)?.driver;
+  const shownActiveWindows =
+    resolved?.kind === "pool"
+      ? resolved.windows
+      : resolved && limitsNotice(resolved.limits) === null
+        ? resolved.limits.windows
+        : [];
+  const shownActiveWindowIds = new Set<string>(shownActiveWindows.map((window) => window.id));
+  const shownActiveWindowKinds = new Set<string>(shownActiveWindows.map((window) => window.kind));
+  const pinnedExtras = resolvePinnedThreadLimits(pinnedItemKeys, providers, sources, now, {
+    includeDefaultPriority: !hasCustomizedPins,
+  }).filter((entry) => {
+    if (entry.kind === "pool") {
+      if (entry.driver === activeDriver) {
+        if (shownActiveWindowIds.has(entry.window.id)) return false;
+        if (entry.driver === "codex" && shownActiveWindowKinds.has(entry.window.kind)) return false;
+      }
+      return true;
+    }
+    return !quotas.some((quota) => quota.window.id === entry.window.id);
+  });
+  if (!resolved && quotas.length === 0 && pinnedExtras.length === 0) return null;
 
   return (
     <ThreadDetailsSection
@@ -102,6 +127,23 @@ export function ThreadDetailsUsage({
         {quotas.map(({ key, accountLabel, window }) => (
           <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
         ))}
+        {pinnedExtras.map((entry) =>
+          entry.kind === "pool" ? (
+            <PoolRow
+              key={`pinned:${entry.key}`}
+              window={entry.window}
+              now={now}
+              labelPrefix={entry.driver !== activeDriver ? entry.providerLabel : undefined}
+            />
+          ) : (
+            <LimitRow
+              key={`pinned:${entry.key}`}
+              window={entry.window}
+              now={now}
+              accountLabel={entry.accountLabel}
+            />
+          ),
+        )}
       </div>
     </ThreadDetailsSection>
   );
@@ -298,7 +340,15 @@ function LimitRow({
   );
 }
 
-function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly now: number }) {
+function PoolRow({
+  window,
+  now,
+  labelPrefix,
+}: {
+  readonly window: LimitPoolWindow;
+  readonly now: number;
+  readonly labelPrefix?: string | undefined;
+}) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
@@ -317,6 +367,10 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
           time: formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m),
         }
       : null;
+  const rowLabel =
+    labelPrefix && !window.label.toLowerCase().startsWith(labelPrefix.toLowerCase())
+      ? `${labelPrefix} · ${window.label}`
+      : window.label;
   const details = [
     window.pace ? m(PACE_LABEL[window.pace]) : null,
     next && reset
@@ -328,7 +382,7 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   ].filter((detail) => detail !== null);
   return (
     <UsageRow
-      label={window.label}
+      label={rowLabel}
       fill={displayed}
       tone={limitTone(left)}
       tick={
@@ -345,11 +399,11 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
           <span className="text-foreground">
             {showUsed
               ? accounts > 1
-                ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
-                : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
+                ? gt`${{ label: rowLabel }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
+                : gt`${{ label: rowLabel }}: ${{ used: displayed }}% used`
               : accounts > 1
-                ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-                : gt`${{ label: window.label }}: ${{ left }}% left`}
+                ? gt`${{ label: rowLabel }}: ${{ left }}% left across ${{ accounts }} accounts`
+                : gt`${{ label: rowLabel }}: ${{ left }}% left`}
           </span>
           {details.map((detail) => (
             <span key={detail} className="text-muted-foreground">

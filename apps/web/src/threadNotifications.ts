@@ -118,15 +118,28 @@ export function unlockNotificationAudio() {
 export async function playNotificationSound(
   kind: "completion" | "input",
   shouldPlay: () => boolean,
+  options?: {
+    readonly customUrl?: string | null;
+    readonly onBeforePlay?: (durationMs: number) => void;
+  },
 ) {
   if (!audioContext || audioContext.state !== "running") return;
   const context = audioContext;
-  const url = kind === "completion" ? completionUrl : inputUrl;
+  const fallbackUrl = kind === "completion" ? completionUrl : inputUrl;
+  let url = options?.customUrl || fallbackUrl;
   try {
-    const decoded = await loadNotificationBuffer(context, url);
+    let decoded: AudioBuffer;
+    try {
+      decoded = await loadNotificationBuffer(context, url);
+    } catch {
+      if (url === fallbackUrl) return;
+      url = fallbackUrl;
+      decoded = await loadNotificationBuffer(context, url);
+    }
     if (!shouldPlay() || context.state !== "running") return;
     // Coalesce same-sound bursts after decode to avoid clipping; input and completion alerts keep separate slots.
     if (context.currentTime < (playingUntil.get(url) ?? 0)) return;
+    options?.onBeforePlay?.(Math.round(decoded.duration * 1000));
     const source = context.createBufferSource();
     source.buffer = decoded;
     source.connect(context.destination);

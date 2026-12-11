@@ -6,6 +6,7 @@ import { m, type MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
   | "find"
+  | "open-in-new-column"
   | "popout"
   | "new-thread-on-branch"
   | "filter-by-project"
@@ -105,6 +106,7 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
+  readonly canOpenInNewColumn?: boolean;
   /** Labs pop-out windows are on and this surface can open one. */
   readonly canPopout?: boolean;
   readonly isPoppedOut?: boolean;
@@ -149,6 +151,7 @@ export interface ThreadActionMenuState {
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
     "find",
+    "open-in-new-column",
     "popout",
     "new-thread-on-branch",
     "project-settings",
@@ -235,6 +238,15 @@ export function buildThreadActionMenuItems(
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
+      : []),
+    ...(state.canOpenInNewColumn
+      ? [
+          {
+            id: "open-in-new-column" as const,
+            label: resolve(msg("Open in new column")),
+            icon: "columns-2",
+          },
+        ]
       : []),
     ...(state.canPopout
       ? [

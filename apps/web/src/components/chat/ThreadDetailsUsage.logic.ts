@@ -6,6 +6,7 @@ import {
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import {
+  collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
   collectProviderUsageLimits,
@@ -16,6 +17,12 @@ import {
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { providerClients } from "../settings/providerDriverMeta";
+import {
+  httpLimitItemKey,
+  poolLimitItemKey,
+  PRIORITY_LIMIT_DRIVERS,
+} from "../usage/usageLimitsBoard.logic";
 
 export type ThreadDetailsLimits =
   | { readonly kind: "instance"; readonly limits: ServerProviderUsageLimits }
@@ -70,6 +77,85 @@ export function resolveThreadHttpQuotas(
         )
       : [],
   );
+}
+
+export type PinnedThreadLimit =
+  | {
+      readonly kind: "pool";
+      readonly key: string;
+      readonly driver: ServerProvider["driver"];
+      readonly providerLabel: string;
+      readonly window: LimitPoolWindow;
+    }
+  | {
+      readonly kind: "http";
+      readonly key: string;
+      readonly providerLabel: string;
+      readonly accountLabel: string;
+      readonly window: ServerProviderUsageLimits["windows"][number];
+    };
+
+export function resolvePinnedThreadLimits(
+  pinnedItemKeys: ReadonlyArray<string>,
+  providers: readonly ServerProvider[],
+  sources: UsageLimitSourceSnapshots,
+  now: number,
+  options?: { readonly includeDefaultPriority?: boolean },
+): ReadonlyArray<PinnedThreadLimit> {
+  const useDefaultPriority = options?.includeDefaultPriority === true;
+  if (!useDefaultPriority && pinnedItemKeys.length === 0) return [];
+  const presentations = new Map([
+    [
+      CARD_ENVIRONMENT,
+      {
+        entry: { target: { label: "" } },
+        serverConfig: { providers: [...providers], usageLimitSources: sources },
+      },
+    ],
+  ]);
+  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const httpSources = collectHttpQuotaSources(presentations);
+  const byKey = new Map<string, PinnedThreadLimit>();
+
+  for (const pool of pools) {
+    const providerLabel = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+    for (const window of displayLimitWindows(pool)) {
+      const key = poolLimitItemKey(pool.driver, window);
+      byKey.set(key, { kind: "pool", key, driver: pool.driver, providerLabel, window });
+    }
+  }
+  for (const source of httpSources) {
+    for (const account of source.quotaAccounts ?? []) {
+      for (const window of account.windows) {
+        const key = httpLimitItemKey(source.key, account.id, window.id);
+        byKey.set(key, {
+          kind: "http",
+          key,
+          providerLabel: source.label,
+          accountLabel: account.label,
+          window,
+        });
+      }
+    }
+  }
+
+  const effectiveKeys = useDefaultPriority
+    ? PRIORITY_LIMIT_DRIVERS.flatMap((driver) => {
+        const pool = pools.find((entry) => entry.driver === driver);
+        if (!pool) return [];
+        const windows = displayLimitWindows(pool);
+        const preferred = [
+          ...windows.filter((window) => window.kind === "session" || window.kind === "weekly"),
+          ...windows.filter((window) => window.kind !== "session" && window.kind !== "weekly"),
+        ];
+        return preferred.slice(0, 2).map((window) => poolLimitItemKey(pool.driver, window));
+      })
+    : pinnedItemKeys;
+
+  return effectiveKeys.flatMap((key) => {
+    const match = byKey.get(key);
+    return match ? [match] : [];
+  });
 }
 
 export function nextPoolReset(window: LimitPoolWindow, now: number) {

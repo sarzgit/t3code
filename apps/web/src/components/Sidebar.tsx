@@ -203,6 +203,11 @@ import {
   threadPopoutsSupported,
 } from "../threadPopoutStore";
 import {
+  isMultiPaneActive,
+  MAX_WORKSPACE_PANES,
+  useWorkspacePanesStore,
+} from "../workspacePanesStore";
+import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
   sidebarFolderExpansionKeys,
@@ -312,6 +317,11 @@ declare module "@tanstack/react-router" {
 }
 
 let nextFileDropNavigationId = 0;
+
+function allocFileDropNavigationId(): string {
+  nextFileDropNavigationId += 1;
+  return `sidebar-file-drop-${nextFileDropNavigationId}`;
+}
 
 function sameSidebarProviderEntries(
   left: ReadonlyMap<string, SidebarProviderEntry>,
@@ -1554,8 +1564,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
+  const workspacePanes = useWorkspacePanesStore((state) => state.panes);
+  const multiPaneActive = isMultiPaneActive({ panes: workspacePanes });
   const jumpLabelByKey = (() => {
     const mapping = new Map<string, string>();
+    if (multiPaneActive) {
+      for (const [index, pane] of workspacePanes.entries()) {
+        const jumpCommand = threadJumpCommandForIndex(index);
+        if (!jumpCommand) break;
+        const label = shortcutLabelForCommand(keybindings, jumpCommand);
+        if (label) mapping.set(scopedThreadKey(pane.threadRef), label);
+      }
+      return mapping;
+    }
     for (const [index, rowKey] of orderedRowKeys.entries()) {
       const jumpCommand = threadJumpCommandForIndex(index);
       if (!jumpCommand) break;
@@ -1579,6 +1600,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
 
+  const openThreadInNewColumn = useStableCallback((threadRef: ScopedThreadRef) => {
+    const routeTarget = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+    const currentRouteRef = routeTarget?.kind === "server" ? routeTarget.threadRef : null;
+    const result = useWorkspacePanesStore.getState().openInNewPane(threadRef, currentRouteRef);
+    if (result.reason === "max-panes") {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: gt`Maximum of ${{ max: MAX_WORKSPACE_PANES }} columns open`,
+          description: gt`Close a column before opening another.`,
+        }),
+      );
+      return;
+    }
+    void navigateToThread(result.threadRef);
+  });
+
   const handleThreadFileDrop = async (threadRef: ScopedThreadRef, files: File[]) => {
     const landedBefore =
       router.buildLocation({
@@ -1593,7 +1631,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Hand files to the composer only once this drop's own history entry commits. Wait on that
     // entry, not navigate: TanStack leaves navigate pending when a blocker declines the push,
     // and settles it early when a later navigation starts.
-    const navigationId = `sidebar-file-drop-${(nextFileDropNavigationId += 1)}`;
+    const navigationId = allocFileDropNavigationId();
     const settled = Promise.withResolvers<void>();
     let queuedId: string | null = null;
     const unsubscribeCommit = router.history.subscribe(({ location }) => {
@@ -1720,6 +1758,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (event.shiftKey) {
       event.preventDefault();
       rangeSelectTo(threadKey, orderedThreadKeysRef.current, openThreadKey);
+      return;
+    }
+    if (event.altKey) {
+      event.preventDefault();
+      openThreadInNewColumn(threadRef);
       return;
     }
     // macOS keeps counting quick clicks across rows, so only the open row's trailing click is a double-click.
@@ -3138,6 +3181,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 readCanMoveThreads(threadRef.environmentId),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
               canRename: !fromSearch,
+              canOpenInNewColumn: true,
               canPopout: threadPopoutWindowsEnabled && threadPopoutsSupported,
               isPoppedOut: wasPoppedOut,
               supports: {
@@ -3222,6 +3266,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }
             return;
           }
+          case "open-in-new-column":
+            openThreadInNewColumn(threadRef);
+            return;
           case "popout":
             if (wasPoppedOut) closeThreadPopout(threadRef);
             else void openThreadPopout(threadRef);
@@ -3441,6 +3488,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (jumpIndex === null) return;
+      const multiPaneTarget = useWorkspacePanesStore.getState().activatePaneByIndex(jumpIndex);
+      if (multiPaneTarget !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        void navigateToThread(multiPaneTarget);
+        return;
+      }
       navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
     };
     const onCaptureKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, true);

@@ -64,6 +64,8 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import { buildThreadRouteParams, resolveThreadRouteTarget } from "../threadRoutes";
+import { MAX_WORKSPACE_PANES, useWorkspacePanesStore } from "../workspacePanesStore";
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
@@ -150,6 +152,7 @@ export function useThreadActionMenu(input: {
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
       canFind: onFind !== undefined,
+      canOpenInNewColumn: true,
       canRename: onStartRename !== undefined,
       ...(groups ? { grouped: !!thread.group, groups } : {}),
       branch: thread.branch ?? null,
@@ -230,6 +233,26 @@ export function useThreadActionMenu(input: {
         case "find":
           onFind?.(threadRef);
           return;
+        case "open-in-new-column": {
+          const routeTarget = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+          const currentRouteRef = routeTarget?.kind === "server" ? routeTarget.threadRef : null;
+          const result = useWorkspacePanesStore
+            .getState()
+            .openInNewPane(threadRef, currentRouteRef);
+          if (result.reason === "max-panes") {
+            toastManager.add({
+              type: "warning",
+              title: m(msg`Maximum of ${{ max: MAX_WORKSPACE_PANES }} columns open`),
+              description: m(msg("Close a column before opening another.")),
+            });
+            return;
+          }
+          void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(result.threadRef),
+          });
+          return;
+        }
         case "project-settings": {
           const project = projects.find(
             (candidate) =>

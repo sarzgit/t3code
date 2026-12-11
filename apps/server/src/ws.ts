@@ -151,6 +151,8 @@ import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as CustomMediaService from "./media/CustomMediaService.ts";
+import * as MusicService from "./music/MusicService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -2118,6 +2120,8 @@ export const layerWsRpc = (
       const keybindings = yield* Keybindings.Keybindings;
       const featureFlags = yield* FeatureFlags.FeatureFlags;
       const environmentTheme = yield* EnvironmentTheme.EnvironmentThemeService;
+      const customMedia = yield* CustomMediaService.CustomMediaService;
+      const musicService = yield* MusicService.MusicService;
       const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
       const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
@@ -4068,6 +4072,14 @@ export const layerWsRpc = (
           ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
+        [WS_METHODS.customMediaList]: (input) => customMedia.list(input),
+        [WS_METHODS.customMediaUpload]: (input) => customMedia.upload(input),
+        [WS_METHODS.customMediaDelete]: (input) => customMedia.remove(input),
+        [WS_METHODS.musicGetState]: () => musicService.getState(),
+        [WS_METHODS.musicControl]: (input) => musicService.control(input),
+        [WS_METHODS.musicRecordListening]: (input) => musicService.recordListening(input),
+        [WS_METHODS.musicGetStats]: (input) => musicService.getStats(input),
+        [WS_METHODS.musicClearStats]: () => musicService.clearStats(),
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
@@ -4079,6 +4091,7 @@ export const layerWsRpc = (
               input.resource._tag === "attachment" ||
               input.resource._tag === "native-app-icon" ||
               input.resource._tag === "environment-theme-background" ||
+              input.resource._tag === "custom-media" ||
               input.resource._tag === "tool-output-image" ||
               input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
               // A network path is served only from the thread's project, looked up below.

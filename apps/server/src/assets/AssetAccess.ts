@@ -18,6 +18,7 @@ import {
   NativeAppIconReference,
   TurnItemId,
   EnvironmentThemeId,
+  CustomMediaId,
 } from "@t3tools/contracts";
 import {
   hostPreviewMimeTypeFromExtension,
@@ -54,6 +55,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
+import { findCustomMediaFile } from "../media/CustomMediaService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
@@ -191,6 +193,12 @@ const AssetClaimsSchema = Schema.Union([
     version: Schema.Literal(1),
     kind: Schema.Literal("environment-theme-background"),
     themeId: EnvironmentThemeId,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("custom-media"),
+    mediaId: CustomMediaId,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -955,6 +963,16 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = `${input.resource.themeId}-background`;
       break;
     }
+    case "custom-media": {
+      claims = {
+        version: 1,
+        kind: "custom-media",
+        mediaId: input.resource.mediaId,
+        expiresAt,
+      };
+      fileName = input.resource.mediaId;
+      break;
+    }
     case "native-app-icon": {
       claims = {
         version: 1,
@@ -1139,6 +1157,23 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       Effect.orElseSucceed(() => null),
     );
     return file ? ({ kind: "file", path: background.path, file } satisfies ResolvedAsset) : null;
+  }
+
+  if (claims.kind === "custom-media") {
+    const config = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const mediaDir = yield* fileSystem
+      .realPath(config.customMediaDir)
+      .pipe(Effect.orElseSucceed(() => null));
+    const media = mediaDir === null ? null : findCustomMediaFile(mediaDir, claims.mediaId);
+    if (media === null) return null;
+    const file = yield* openMediaFile(media.path).pipe(
+      Effect.tapError((cause) =>
+        Effect.logError("Failed to open custom media asset.", { path: media.path, cause }),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+    return file ? ({ kind: "file", path: media.path, file } satisfies ResolvedAsset) : null;
   }
 
   if (claims.kind === "native-app-icon") {

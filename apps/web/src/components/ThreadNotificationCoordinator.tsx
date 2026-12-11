@@ -33,6 +33,11 @@ import {
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
+import { useMusicPlaybackStore } from "../musicPlaybackStore";
+import { useMusicPreferencesStore } from "../musicPreferencesStore";
+import { loadCustomMediaBlobUrl } from "../state/customMedia";
+import { runMusicControl } from "../state/music";
+import { scopedProjectAestheticKey, useThreadAestheticsStore } from "../threadAestheticsStore";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
 import {
   resolveThreadListStatus,
@@ -204,9 +209,40 @@ export function startThreadNotifications(
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
     if (hasNotificationSound(mode)) {
-      void playNotificationSound(kind, () =>
-        hasNotificationSound(getClientSettings().notificationMode),
-      );
+      const customSoundId =
+        kind === "completion"
+          ? useThreadAestheticsStore.getState().projectAesthetics[
+              scopedProjectAestheticKey(environmentId, thread.projectId)
+            ]?.notificationSoundMediaId
+          : undefined;
+      const shouldDuck =
+        useMusicPreferencesStore.getState().autoDuckSpotifyOnNotification &&
+        useMusicPlaybackStore.getState().playback?.playing === true;
+      const onBeforePlay = shouldDuck
+        ? (durationMs: number) => {
+            void runMusicControl(environmentId, {
+              action: "duck",
+              durationMs: Math.min(7000, Math.max(1800, durationMs + 700)),
+            });
+          }
+        : undefined;
+      if (customSoundId) {
+        void loadCustomMediaBlobUrl(environmentId, customSoundId)
+          .catch(() => null)
+          .then((customUrl) =>
+            playNotificationSound(
+              kind,
+              () => hasNotificationSound(getClientSettings().notificationMode),
+              { customUrl, ...(onBeforePlay ? { onBeforePlay } : {}) },
+            ),
+          );
+      } else {
+        void playNotificationSound(
+          kind,
+          () => hasNotificationSound(getClientSettings().notificationMode),
+          onBeforePlay ? { onBeforePlay } : undefined,
+        );
+      }
     }
     const threadRef = { environmentId, threadId: thread.id };
     // A thread watched in its own focused window needs no toast or OS notification.

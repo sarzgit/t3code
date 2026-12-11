@@ -40,6 +40,9 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { UsageLimitsBoard } from "./UsageLimitsBoard";
+import { collectCustomLimitCatalog } from "./usageLimitsBoard.logic";
+import { useUsageLimitsBoardStore } from "./usageLimitsBoardStore";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -589,7 +592,7 @@ function LegendRow({
   );
 }
 
-function PoolBar({
+export function PoolBar({
   pool,
   color,
   now,
@@ -808,19 +811,61 @@ export function UsageLimitsPooled({
   readonly now: number;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const viewMode = useUsageLimitsBoardStore((state) => state.viewMode);
+  const setViewMode = useUsageLimitsBoardStore((state) => state.setViewMode);
   const gt = useGT();
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
+  const catalog = collectCustomLimitCatalog(pools, quotaSources, m);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
+  const showingBoard = viewMode === "board" && catalog.length > 0;
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
+      {catalog.length > 0 ? (
+        <div className="flex items-center justify-between gap-3">
+          <div
+            role="radiogroup"
+            aria-label={gt`Limits view`}
+            className="inline-flex rounded-lg border border-border/60 bg-muted/40 p-0.5"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={showingBoard}
+              onClick={() => setViewMode("board")}
+              className={cn(
+                "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                showingBoard
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <T>Custom board</T>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!showingBoard}
+              onClick={() => setViewMode("all")}
+              className={cn(
+                "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                !showingBoard
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <T>All limits</T>
+            </button>
+          </div>
+        </div>
+      ) : null}
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
@@ -830,15 +875,21 @@ export function UsageLimitsPooled({
         </p>
       ) : null}
       <SegmentPopoverContext value={segmentPopover}>
-        {pools.map((pool) => (
-          <Fragment key={pool.driver}>
-            <PoolSection
-              pool={pool}
-              now={now}
-              links={externalLinks.filter((link) => link.driver === pool.driver)}
-            />
-          </Fragment>
-        ))}
+        {showingBoard ? (
+          <UsageLimitsBoard catalog={catalog} now={now} />
+        ) : (
+          <>
+            {pools.map((pool) => (
+              <Fragment key={pool.driver}>
+                <PoolSection
+                  pool={pool}
+                  now={now}
+                  links={externalLinks.filter((link) => link.driver === pool.driver)}
+                />
+              </Fragment>
+            ))}
+          </>
+        )}
       </SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
         {({ payload }) =>
@@ -853,34 +904,36 @@ export function UsageLimitsPooled({
           ) : null
         }
       </Popover>
-      {quotaSources.map((source) => (
-        <section key={source.key} className="space-y-3 rounded-xl border p-4">
-          <h2 className="text-sm font-medium">{source.label}</h2>
-          {source.quotaAccounts?.map((account) => (
-            <div key={account.id} className="space-y-1">
-              <h3 className="text-sm font-medium">{account.label}</h3>
-              {account.windows.map((window) => {
-                const remaining = remainingPercent(window);
-                const reset = formatResetsIn(window, now, m);
-                return (
-                  <div
-                    key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
-                  >
-                    <span>{window.label}</span>
-                    <span>
-                      {showUsed
-                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                        : gt`${{ remaining }}% left`}
-                      {reset ? ` · ${reset}` : ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </section>
-      ))}
+      {!showingBoard
+        ? quotaSources.map((source) => (
+            <section key={source.key} className="space-y-3 rounded-xl border p-4">
+              <h2 className="text-sm font-medium">{source.label}</h2>
+              {source.quotaAccounts?.map((account) => (
+                <div key={account.id} className="space-y-1">
+                  <h3 className="text-sm font-medium">{account.label}</h3>
+                  {account.windows.map((window) => {
+                    const remaining = remainingPercent(window);
+                    const reset = formatResetsIn(window, now, m);
+                    return (
+                      <div
+                        key={window.id}
+                        className="flex justify-between gap-3 text-sm text-muted-foreground"
+                      >
+                        <span>{window.label}</span>
+                        <span>
+                          {showUsed
+                            ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
+                            : gt`${{ remaining }}% left`}
+                          {reset ? ` · ${reset}` : ""}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </section>
+          ))
+        : null}
       {unplacedLinks.map((link) => (
         <section
           key={`${link.driver}:${link.url}`}
