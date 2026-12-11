@@ -94,6 +94,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "composer.sendAlternate",
   "composer.sendBackground",
   "composer.sendAndNewThread",
+  "composer.sendAndNextThread",
   "composer.dictation",
   "composer.host",
   "composer.cycleHost",
@@ -116,9 +117,6 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "usage.period.week",
   "usage.period.month",
   "usage.period.quarter",
-  "music.playPause",
-  "music.next",
-  "music.previous",
   ...MODEL_PICKER_KEYBINDING_COMMANDS,
   ...THREAD_KEYBINDING_COMMANDS,
 ] as const;

@@ -1,17 +1,17 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
-  off: msg("Off", { $context: "notification setting, no notifications or sound" }),
+  off: msg({ context: "notification setting, no notifications or sound" })`Off`,
   notifications: msg("Notifications only"),
   sound: msg("Sound only"),
   "notifications-and-sound": msg("Notifications with sound"),
-} satisfies Record<NotificationMode, string>;
+} satisfies Record<NotificationMode, string | Msg>;
 
 export function hasNotificationSound(mode: NotificationMode) {
   return mode === "sound" || mode === "notifications-and-sound";
@@ -103,6 +103,8 @@ function loadNotificationBuffer(context: AudioContext, url: string): Promise<Aud
 
 /** Called from a gesture so browsers allow later background playback. */
 export function unlockNotificationAudio() {
+  // Firefox's dom.webaudio.enabled=false removes AudioContext.
+  if (typeof AudioContext === "undefined") return;
   const firstUnlock = audioContext === undefined;
   audioContext ??= new AudioContext();
   void audioContext.resume().catch(() => undefined);
@@ -116,15 +118,28 @@ export function unlockNotificationAudio() {
 export async function playNotificationSound(
   kind: "completion" | "input",
   shouldPlay: () => boolean,
+  options?: {
+    readonly customUrl?: string | null;
+    readonly onBeforePlay?: (durationMs: number) => void;
+  },
 ) {
   if (!audioContext || audioContext.state !== "running") return;
   const context = audioContext;
-  const url = kind === "completion" ? completionUrl : inputUrl;
+  const fallbackUrl = kind === "completion" ? completionUrl : inputUrl;
+  let url = options?.customUrl || fallbackUrl;
   try {
-    const decoded = await loadNotificationBuffer(context, url);
+    let decoded: AudioBuffer;
+    try {
+      decoded = await loadNotificationBuffer(context, url);
+    } catch {
+      if (url === fallbackUrl) return;
+      url = fallbackUrl;
+      decoded = await loadNotificationBuffer(context, url);
+    }
     if (!shouldPlay() || context.state !== "running") return;
     // Coalesce same-sound bursts after decode to avoid clipping; input and completion alerts keep separate slots.
     if (context.currentTime < (playingUntil.get(url) ?? 0)) return;
+    options?.onBeforePlay?.(Math.round(decoded.duration * 1000));
     const source = context.createBufferSource();
     source.buffer = decoded;
     source.connect(context.destination);

@@ -1,57 +1,98 @@
-import { useAtomValue } from "@effect/atom-react";
+import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
-  createMusicEnvironmentAtoms,
-  type ReceivedMusicState,
-} from "@t3tools/client-runtime/state/music";
-import type { ClientSettings, EnvironmentId } from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+  type EnvironmentId,
+  type MusicControlInput,
+  type MusicPlaybackState,
+  type MusicRecordListeningInput,
+  type MusicStatsQueryInput,
+  type MusicStatsSummary,
+  WS_METHODS,
+} from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { useClientSettings } from "../hooks/useSettings";
-import { type EnvironmentPresentation, usePrimaryEnvironment } from "./environments";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 
-export const musicEnvironment = createMusicEnvironmentAtoms(connectionAtomRuntime);
+const musicGetStateCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "music:getState",
+  tag: WS_METHODS.musicGetState,
+});
 
-/** Stamps each state with this client's receive time; progress is measured from it. */
-const receivedMusicStateAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get): ReceivedMusicState | null => {
-    const state = AsyncResult.getOrElse(
-      get(musicEnvironment.state({ environmentId, input: {} })),
-      () => null,
-    );
-    if (state === null) return null;
-    // A recompute without a new state keeps its stamp, or progress would jump backward.
-    const previous = Option.getOrNull(get.self<ReceivedMusicState | null>());
-    return previous?.state === state ? previous : { state, receivedAtMs: Date.now() };
-  }).pipe(Atom.withLabel(`music-received-state:${environmentId}`)),
-);
+const musicControlCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "music:control",
+  tag: WS_METHODS.musicControl,
+});
 
-export function useReceivedMusicState(environmentId: EnvironmentId): ReceivedMusicState | null {
-  return useAtomValue(receivedMusicStateAtom(environmentId));
+const musicRecordListeningCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "music:recordListening",
+  tag: WS_METHODS.musicRecordListening,
+});
+
+const musicGetStatsCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "music:getStats",
+  tag: WS_METHODS.musicGetStats,
+});
+
+const musicClearStatsCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "music:clearStats",
+  tag: WS_METHODS.musicClearStats,
+});
+
+export async function fetchMusicPlaybackState(
+  environmentId: EnvironmentId,
+): Promise<MusicPlaybackState | null> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    musicGetStateCommand,
+    { environmentId, input: undefined },
+    { label: "music playback state", reportFailure: false },
+  );
+  return result._tag === "Success" ? result.value : null;
 }
 
-const selectMusicPlayerEnabled = (settings: ClientSettings) => settings.musicPlayerEnabled;
-
-export function useMusicPlayerEnabled(): boolean {
-  return useClientSettings(selectMusicPlayerEnabled);
+export async function runMusicControl(
+  environmentId: EnvironmentId,
+  input: MusicControlInput,
+): Promise<MusicPlaybackState | null> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    musicControlCommand,
+    { environmentId, input },
+    { label: "music control", reportFailure: false },
+  );
+  return result._tag === "Success" ? result.value : null;
 }
 
-/** The environment whose Music app the player drives, or null when the player is hidden. */
-export function musicEnvironmentIdFor(
-  enabled: boolean,
-  primary: Pick<EnvironmentPresentation, "environmentId" | "serverConfig"> | null | undefined,
-): EnvironmentId | null {
-  return enabled && primary?.serverConfig?.environment.platform.os === "darwin"
-    ? primary.environmentId
-    : null;
+export async function recordMusicListening(
+  environmentId: EnvironmentId,
+  input: MusicRecordListeningInput,
+): Promise<void> {
+  await runAtomCommand(
+    appAtomRegistry,
+    musicRecordListeningCommand,
+    { environmentId, input },
+    { label: "music listening record", reportFailure: false },
+  );
 }
 
-export function useMusicEnvironmentId(): EnvironmentId | null {
-  return musicEnvironmentIdFor(useMusicPlayerEnabled(), usePrimaryEnvironment());
+export async function fetchMusicStats(
+  environmentId: EnvironmentId,
+  input: MusicStatsQueryInput,
+): Promise<MusicStatsSummary | null> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    musicGetStatsCommand,
+    { environmentId, input },
+    { label: "music stats", reportFailure: false },
+  );
+  return result._tag === "Success" ? result.value : null;
 }
 
-/** The Mac whose Music app T3 Code controls, whether or not the sidebar player is shown. */
-export function useMusicHostEnvironmentId(): EnvironmentId | null {
-  return musicEnvironmentIdFor(true, usePrimaryEnvironment());
+export async function clearMusicStats(environmentId: EnvironmentId): Promise<boolean> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    musicClearStatsCommand,
+    { environmentId, input: undefined },
+    { label: "clear music stats", reportFailure: false },
+  );
+  return result._tag === "Success";
 }

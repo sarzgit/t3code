@@ -10,8 +10,11 @@ This is Sahil's personal fork of pingdotgg/t3code: his own features on top of Ni
 - Worktrees go in ~/Code/.worktrees/t3code/<branch>.
 - No secrets or tokens in the repo.
 
+## Shipped features
+
+- **Music (Spotify)**: a Music page and sidebar mini player that control Spotify, from s19. This replaced the planned Apple Music rebuild.
+- **Multi-thread pane**: view sub-agent and other threads side by side, from s19.
+
 ## Planned features
 
-1. **Music**: a standalone feature with its own tab in Settings. Rebuild from the old `t3/apple-music-player` branch (backup tag `archive/pre-reset-20261127/t3/apple-music-player`).
-2. **Multi-thread pane**: view sub-agent and other threads side by side.
-3. **Hide agent work from stats**: from the old `t3/hide-agent-work-from-stats` branch.
+1. **Hide agent work from stats**: from the old `t3/hide-agent-work-from-stats` branch.
